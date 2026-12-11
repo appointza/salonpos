@@ -32,25 +32,31 @@ export function InvoiceDetailPage() {
   useEffect(() => {
     let cancelled = false;
     const cached = (allRows["invoices"] ?? []).find((i) => String(i.id) === String(invoiceId));
-    if (cached) setFetched(cached);
+    if (cached) {
+      setFetched(cached);
+      setFetching(false);
+    }
 
     const idNum = Number(invoiceId);
     if (!idNum) {
       setFetching(false);
       return;
     }
-    if (!Number(orgId)) {
-      if (!tenantLoading) setFetching(false);
+    if (tenantLoading || !Number(orgId)) {
+      if (!cached) setFetching(true);
       return;
     }
 
-    setFetching(true);
+    if (!cached) setFetching(true);
     void invoiceService
       .select({ orgId: Number(orgId), id: idNum })
       .then((items) => {
         if (cancelled) return;
         const hit = items?.[0];
-        if (!hit) return;
+        if (!hit) {
+          if (!cached) setFetched(null);
+          return;
+        }
         const row = toRow(hit as unknown as Record<string, unknown>);
         setFetched(row);
         applyCache((prev) => {
@@ -82,7 +88,7 @@ export function InvoiceDetailPage() {
 
   if ((fetching || tenantLoading) && !row) {
     return (
-      <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6 animate-pulse">
+      <div className="mx-auto max-w-2xl space-y-4 p-4 sm:p-6 animate-pulse" aria-busy="true" aria-label="Loading invoice">
         <div className="h-8 w-48 rounded bg-muted" />
         <div className="h-4 w-64 rounded bg-muted" />
         <div className="h-40 rounded-lg bg-muted" />

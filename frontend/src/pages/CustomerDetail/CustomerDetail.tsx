@@ -35,7 +35,7 @@ export function CustomerDetailPage() {
   const { view } = useListView();
   const { customerId } = useParams({ from: "/_app/customers/$customerId" });
   const { allRows, applyCache, update, reloadCollections } = useApi();
-  const { org } = useTenant();
+  const { org, loading: tenantLoading } = useTenant();
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingCustomer, setLoadingCustomer] = useState(true);
   const detail = buildCustomerDetail(allRows, customerId);
@@ -47,8 +47,13 @@ export function CustomerDetailPage() {
   useEffect(() => {
     const cid = Number(customerId);
     const oid = Number(org.orgId);
-    if (!cid || !oid) {
+    if (!cid) {
       setLoadingCustomer(false);
+      setLoadError(`Customer ${customerId} was not found.`);
+      return;
+    }
+    if (tenantLoading || !oid) {
+      setLoadingCustomer(true);
       return;
     }
     if (detail?.customer) {
@@ -58,6 +63,7 @@ export function CustomerDetailPage() {
     }
     let cancelled = false;
     setLoadingCustomer(true);
+    setLoadError(null);
     void customerService.getById(cid).then((res) => {
       if (cancelled) return;
       if (!res) {
@@ -78,7 +84,7 @@ export function CustomerDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [customerId, org.orgId, detail?.customer, applyCache]);
+  }, [customerId, org.orgId, tenantLoading, detail?.customer, applyCache]);
 
   useEffect(() => {
     void reloadCollections(["wheelSpins", "scratchPlays", "qrOfferRedemptions", "partnerCoupons"]);
@@ -156,9 +162,9 @@ export function CustomerDetailPage() {
     return lines;
   }, [allRows, claimRewards]);
 
-  if (loadingCustomer && !detail) {
+  if ((loadingCustomer || tenantLoading) && !detail) {
     return (
-      <div className="mx-auto max-w-5xl space-y-4 p-4 animate-pulse sm:p-6">
+      <div className="mx-auto max-w-5xl space-y-4 p-4 animate-pulse sm:p-6" aria-busy="true" aria-label="Loading customer">
         <div className="h-8 w-48 rounded bg-muted" />
         <div className="h-32 rounded-lg bg-muted" />
         <div className="h-64 rounded-lg bg-muted" />
