@@ -95,9 +95,15 @@ namespace Krios.Services.Krios
       if (string.IsNullOrEmpty(want))
         throw new AppException(AppException.ErrorCodes.BadRequest, "Salon not found");
 
-      var orgs = await organizationService.Select(new OrganizationSelectReq { status = "Active" });
-      var org = orgs.FirstOrDefault(o =>
-        Slugify(o.slug) == want || Slugify(o.name) == want || Slugify(o.slug ?? o.name) == want);
+      // Prefer indexed slug equality; fall back to name-derived slug match only if needed.
+      var bySlug = await organizationService.Select(new OrganizationSelectReq { slug = want, status = "Active" });
+      var org = bySlug.FirstOrDefault(o => Slugify(o.slug) == want);
+      if (org == null)
+      {
+        var orgs = await organizationService.Select(new OrganizationSelectReq { status = "Active" });
+        org = orgs.FirstOrDefault(o =>
+          Slugify(o.slug) == want || Slugify(o.name) == want || Slugify(o.slug ?? o.name) == want);
+      }
       if (org == null)
         throw new AppException(AppException.ErrorCodes.UnknownOrganisation, "Salon not found");
 
@@ -429,46 +435,11 @@ namespace Krios.Services.Krios
       var sw = Stopwatch.StartNew();
       var (org, orgKey) = await ResolveOrg(slug);
       var resolveMs = sw.ElapsedMilliseconds;
-      var locations = await locationService.Select(new LocationSelectReq { orgId = orgKey });
-      locations = locations.Where(l => string.Equals(l.status, "Inactive", StringComparison.OrdinalIgnoreCase) == false).ToList();
 
-      Location? loc = null;
-      if (locationId > 0)
-        loc = locations.FirstOrDefault(l => l.id == locationId || l.locationId == locationId);
-      loc ??= locations.FirstOrDefault();
-
-      var services = (await serviceService.Select(new ServiceSelectReq { orgId = orgKey }))
-        .Where(ServicePublished)
-        .ToList();
-      if (loc != null)
-      {
-        var lid = loc.locationId > 0 ? loc.locationId : loc.id;
-        var atLoc = services.Where(s => s.locationId <= 0 || s.locationId == lid).ToList();
-        if (atLoc.Count > 0) services = atLoc;
-      }
-
-      var staff = (await staffService.Select(new StaffSelectReq { orgId = orgKey }))
-        .Where(StaffBookable)
-        .ToList();
-      if (loc != null)
-      {
-        var lid = loc.locationId > 0 ? loc.locationId : loc.id;
-        var atLoc = staff.Where(s => s.locationId <= 0 || s.locationId == lid).ToList();
-        if (atLoc.Count > 0) staff = atLoc;
-      }
-
-      var locId = loc != null ? (loc.locationId > 0 ? loc.locationId : loc.id) : 0L;
-      var today = DateTime.UtcNow.Date;
-      var horizon = today.AddDays(120);
-      var apptReq = new AppointmentSelectReq
-      {
-        orgId = orgKey,
-        locationId = locId > 0 ? locId : 0,
-        dateFrom = today,
-        dateTo = horizon,
-      };
-      var appts = await appointmentService.Select(apptReq);
-
+      // Load catalogue + calendar in one wave (avoid sequential N round-trips).
+      var locationTask = locationService.Select(new LocationSelectReq { orgId = orgKey });
+      var serviceTask = serviceService.Select(new ServiceSelectReq { orgId = orgKey });
+      var staffTask = staffService.Select(new StaffSelectReq { orgId = orgKey });
       var shiftTask = shiftService.Select(new ShiftSelectReq { orgId = orgKey });
       var leaveTask = leaveService.Select(new LeaveSelectReq { orgId = orgKey });
       var loyaltyTask = loyaltyService.Select(new LoyaltySelectReq { orgId = orgKey });
@@ -476,7 +447,44 @@ namespace Krios.Services.Krios
       var planTask = membershipPlanService.Select(new MembershipPlanSelectReq { orgId = orgKey });
       var wheelTask = wheelSegmentService.Select(new WheelSegmentSelectReq { orgId = orgKey });
       var scratchTask = scratchPrizeService.Select(new ScratchPrizeSelectReq { orgId = orgKey });
-      await Task.WhenAll(shiftTask, leaveTask, loyaltyTask, qrOfferTask, planTask, wheelTask, scratchTask);
+      await Task.WhenAll(locationTask, serviceTask, staffTask, shiftTask, leaveTask, loyaltyTask, qrOfferTask, planTask, wheelTask, scratchTask);
+
+      var locations = (await locationTask)
+        .Where(l => string.Equals(l.status, "Inactive", StringComparison.OrdinalIgnoreCase) == false)
+        .ToList();
+
+      Location? loc = null;
+      if (locationId > 0)
+        loc = locations.FirstOrDefault(l => l.id == locationId || l.locationId == locationId);
+      loc ??= locations.FirstOrDefault();
+
+      var locId = loc != null ? (loc.locationId > 0 ? loc.locationId : loc.id) : 0L;
+
+      var services = (await serviceTask).Where(ServicePublished).ToList();
+      if (loc != null)
+      {
+        var atLoc = services.Where(s => s.locationId <= 0 || s.locationId == locId).ToList();
+        if (atLoc.Count > 0) services = atLoc;
+      }
+
+      var staff = (await staffTask).Where(StaffBookable).ToList();
+      if (loc != null)
+      {
+        var atLoc = staff.Where(s => s.locationId <= 0 || s.locationId == locId).ToList();
+        if (atLoc.Count > 0) staff = atLoc;
+      }
+
+      // Public booking calendar only needs ~6 weeks of busy slots (not 120 days + service names).
+      var today = DateTime.UtcNow.Date;
+      var horizon = today.AddDays(45);
+      var appts = await appointmentService.Select(new AppointmentSelectReq
+      {
+        orgId = orgKey,
+        locationId = locId > 0 ? locId : 0,
+        dateFrom = today,
+        dateTo = horizon,
+        fillServiceNames = false,
+      });
       var parallelMs = sw.ElapsedMilliseconds;
 
       var res = new PublicSalonBootstrapRes

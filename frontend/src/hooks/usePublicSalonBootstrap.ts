@@ -32,6 +32,27 @@ async function fetchBootstrapDb(slug: string, locationId: number, signal?: Abort
   return hydratePublicDb(bootstrapToDb(bootstrap));
 }
 
+/** Shared with tenant.ensureTenantBySlug so cold public loads hit bootstrap once. */
+export function loadPublicSalonBootstrapDb(slug: string, locationId = 0, signal?: AbortSignal): Promise<Db> {
+  const key = cacheKey(slug, locationId);
+  const cached = bootstrapCache.get(key);
+  if (cached && Date.now() - cached.at < CACHE_TTL_MS) return Promise.resolve(cached.db);
+
+  let promise = bootstrapInflight.get(key);
+  if (!promise) {
+    promise = fetchBootstrapDb(slug, locationId, signal)
+      .then((db) => {
+        bootstrapCache.set(key, { db, at: Date.now() });
+        return db;
+      })
+      .finally(() => {
+        bootstrapInflight.delete(key);
+      });
+    bootstrapInflight.set(key, promise);
+  }
+  return promise;
+}
+
 export function usePublicSalonBootstrap(slug: string | undefined, locationId = 0) {
   const [db, setDb] = useState<Db | null>(null);
   const [loading, setLoading] = useState(Boolean(slug));
@@ -59,28 +80,12 @@ export function usePublicSalonBootstrap(slug: string | undefined, locationId = 0
     setLoading(true);
     setError(null);
 
-    const run = async (): Promise<Db> => {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), BOOTSTRAP_TIMEOUT_MS);
-      try {
-        return await fetchBootstrapDb(slug, locationId, controller.signal);
-      } finally {
-        window.clearTimeout(timer);
-      }
-    };
-
-    let promise = bootstrapInflight.get(key);
-    if (!promise) {
-      promise = run().finally(() => {
-        bootstrapInflight.delete(key);
-      });
-      bootstrapInflight.set(key, promise);
-    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), BOOTSTRAP_TIMEOUT_MS);
 
     try {
-      const next = await promise;
+      const next = await loadPublicSalonBootstrapDb(slug, locationId, controller.signal);
       if (attempt !== attemptRef.current) return;
-      bootstrapCache.set(key, { db: next, at: Date.now() });
       setDb(next);
       setError(null);
     } catch (e) {
@@ -99,6 +104,7 @@ export function usePublicSalonBootstrap(slug: string | undefined, locationId = 0
         }, 1500);
       }
     } finally {
+      window.clearTimeout(timer);
       if (attempt === attemptRef.current) setLoading(false);
     }
   }, [slug, locationId]);

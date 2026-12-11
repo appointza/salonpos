@@ -3,11 +3,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useAuth } from "@/auth";
 import { locationService } from "@/services/location.service";
 import { organizationService } from "@/services/organization.service";
-import { publicSalonService } from "@/services/public-salon.service";
 import type { LocationRes } from "@/model/locations";
 import type { OrganizationRes } from "@/model/organizations";
 import { authTokenStore } from "@/utils/auth-token.util";
 import { isPublicSalonBrowserPath } from "@/pages/Book/public-route";
+import { loadPublicSalonBootstrapDb } from "@/hooks/usePublicSalonBootstrap";
 
 export type OrgLocation = {
   locationId: number;
@@ -298,19 +298,37 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       const existing = matchTenantBySlug(tenants, slug);
       if (existing) return existing;
       try {
-        const bootstrap = await publicSalonService.bootstrap(slug);
+        const db = await loadPublicSalonBootstrapDb(slug, 0);
+        const orgRow = (db["organizations"] ?? [])[0];
+        if (!orgRow) return null;
         const hit = {
-          orgId: bootstrap.orgId,
-          id: bootstrap.orgId,
-          name: bootstrap.name,
-          slug: bootstrap.slug,
+          orgId: Number(orgRow["orgId"] ?? orgRow.id) || 0,
+          id: Number(orgRow["orgId"] ?? orgRow.id) || 0,
+          name: String(orgRow["name"] ?? ""),
+          slug: String(orgRow["slug"] ?? slug),
           domain: "",
           website: "",
           businessType: "",
-          brandColor: bootstrap.brandColor,
-          logo: bootstrap.logo,
+          brandColor: String(orgRow["brandColor"] ?? ""),
+          logo: String(orgRow["logo"] ?? ""),
         } as OrganizationRes;
-        const locations = bootstrap.locations as LocationRes[];
+        const locations = (db["locations"] ?? []).map((l) => ({
+          ...l,
+          id: Number(l.id) || 0,
+          orgId: Number(l["orgId"]) || 0,
+          locationId: Number(l["locationId"] ?? l.id) || 0,
+          name: String(l["name"] ?? ""),
+          code: String(l["code"] ?? ""),
+          city: String(l["city"] ?? ""),
+          address: String(l["address"] ?? ""),
+          phone: String(l["phone"] ?? ""),
+          email: String(l["email"] ?? ""),
+          timezone: String(l["timezone"] ?? ""),
+          status: String(l["status"] ?? "Active"),
+          lat: Number(l["lat"]) || 0,
+          lng: Number(l["lng"]) || 0,
+          placeId: String(l["placeId"] ?? ""),
+        })) as LocationRes[];
         const tenant = tenantsFromApi([hit], locations)[0];
         if (!tenant) return null;
         upsertTenant(tenant);

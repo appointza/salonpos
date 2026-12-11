@@ -63,7 +63,8 @@ namespace Krios.Services.Krios
                     result.Add(Map(reader));
             }
 
-            await FillServiceNames(db, result);
+            if (req.fillServiceNames)
+                await FillServiceNames(db, result);
             return result;
         }
 

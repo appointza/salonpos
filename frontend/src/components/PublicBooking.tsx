@@ -142,6 +142,13 @@ export function PublicBooking({
     () => (allRows["organizations"] ?? []).find((o) => String(o["orgId"]) === String(activeOrgId)),
     [allRows, activeOrgId],
   );
+
+  useEffect(() => {
+    if (!onPublicSalonRoute) return;
+    const name = String(orgRow?.["name"] ?? activeOrg.name ?? "").trim();
+    if (!name || name === "No organization") return;
+    document.title = `${name} — Book online`;
+  }, [onPublicSalonRoute, orgRow, activeOrg.name]);
   const bookingFeatures = useMemo(
     () => publicBookingSettingsForOrg(allRows, activeOrgId),
     [allRows, activeOrgId],

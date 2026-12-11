@@ -4,7 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Kriosapp is all-in-one salon and spa software: appointment booking, CRM, POS, inventory, staff, WhatsApp marketing, memberships and a built-in loyalty program." />
-    <title>Krios Salon</title>
+    <title>Krios</title>
+    <script>
+      (function () {
+        try {
+          var path = location.pathname.replace(/\/+$/, "") || "/";
+          if (path === "/" || path === "/login" || path === "/register") return;
+          var seg = path.split("/").filter(Boolean)[0] || "";
+          var admin = /^(dashboard|pos|invoices|customers|appointments|settings|coupons|loyalty|offers|reports|staff|services|memberships|franchises|growth|inventory|login|register|platform|nearby|book|walk-in|qr|privacy|forgot-password|child-safety|_app)$/i;
+          if (seg && !admin.test(seg)) {
+            var name = seg.replace(/-/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+            document.title = name + " — Book online";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="theme-color" content="#2a1433" />
     <script src="/env.js"></script>
     <link rel="icon" href="/krios-logo.png" type="image/png" />

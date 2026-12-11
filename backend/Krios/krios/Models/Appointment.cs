@@ -35,6 +35,8 @@ namespace Krios.Models.Krios
         public string status { get; set; } = "";
         public DateTime? dateFrom { get; set; }
         public DateTime? dateTo { get; set; }
+        /** When false, skip FillServiceNames (public busy-slot bootstrap). */
+        public bool fillServiceNames { get; set; } = true;
     }
 
     public class AppointmentDeleteReq
