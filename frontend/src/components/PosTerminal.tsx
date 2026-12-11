@@ -29,6 +29,7 @@ import { getOrgLoyaltyBalance } from "@/pages/Loyalty/loyalty-service";
 import { useWhatsAppSender } from "@/pages/Campaigns/whatsapp";
 import { usePostSale, useSaleQuote, type BillLine } from "@/pages/Pos/sale";
 import type { RewardRefs } from "@/pages/Loyalty/rewards/reward-quote";
+import { describePendingReward } from "@/pages/Loyalty/rewards/pending-reward-label";
 import { getCustomerRewardOptions, rewardCustomerIds } from "@/pages/Loyalty/rewards/reward-quote";
 import { resolveCustomerRow, resolveAppointmentServiceRows } from "@/pages/Appointments/appointment-resolve";
 import { includedVisitProgress } from "@/pages/Memberships/membership";
@@ -1081,64 +1082,92 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
             ) : null}
             {rewardOptions.wheelSpins.map((spin) => {
               const prize = hydrateWheelPrize(allRows, spin);
+              const meta = describePendingReward(allRows, spin, "wheel");
               return (
-              <label key={String(spin.id)} className="flex items-center gap-2 text-sm">
+              <label key={String(spin.id)} className="flex items-start gap-2 text-sm">
                 <input
                   type="radio"
                   name="pos-reward"
+                  className="mt-1"
                   checked={rewards.wheelSpinId === String(spin.id)}
                   onChange={() => {
                     setRewards({ wheelSpinId: String(spin.id) });
                     claimPrizeOnBill(prize);
                   }}
                 />
-                Wheel · {prize.label || String(spin["label"])}
-                {prize.prizeType ? ` · ${prizeTypeLabel(prize.prizeType)}` : ""}
-                {prize.prizeType ? ` · ${formatPrizeValue(prize.prizeType, prize.prizeValue)}` : ""}
+                <span className="min-w-0">
+                  <span className="block">
+                    {meta.title}
+                    {prize.prizeType ? ` · ${prizeTypeLabel(prize.prizeType)}` : ""}
+                    {prize.prizeType ? ` · ${formatPrizeValue(prize.prizeType, prize.prizeValue)}` : ""}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{meta.detail}</span>
+                </span>
               </label>
               );
             })}
             {rewardOptions.scratchPlays.map((play) => {
               const prize = hydrateScratchPrize(allRows, play);
+              const meta = describePendingReward(allRows, play, "scratch");
               return (
-              <label key={String(play.id)} className="flex items-center gap-2 text-sm">
+              <label key={String(play.id)} className="flex items-start gap-2 text-sm">
                 <input
                   type="radio"
                   name="pos-reward"
+                  className="mt-1"
                   checked={rewards.scratchPlayId === String(play.id)}
                   onChange={() => {
                     setRewards({ scratchPlayId: String(play.id) });
                     claimPrizeOnBill(prize);
                   }}
                 />
-                Scratch · {prize.label || String(play["label"])}
-                {prize.prizeType ? ` · ${prizeTypeLabel(prize.prizeType)}` : ""}
-                {prize.prizeType ? ` · ${formatPrizeValue(prize.prizeType, prize.prizeValue)}` : ""}
+                <span className="min-w-0">
+                  <span className="block">
+                    {meta.title}
+                    {prize.prizeType ? ` · ${prizeTypeLabel(prize.prizeType)}` : ""}
+                    {prize.prizeType ? ` · ${formatPrizeValue(prize.prizeType, prize.prizeValue)}` : ""}
+                  </span>
+                  <span className="block text-xs text-muted-foreground">{meta.detail}</span>
+                </span>
               </label>
               );
             })}
-            {rewardOptions.offers.map((offer) => (
-              <label key={String(offer.id)} className="flex items-center gap-2 text-sm">
+            {rewardOptions.offers.map((offer) => {
+              const meta = describePendingReward(allRows, offer, "offer");
+              return (
+              <label key={String(offer.id)} className="flex items-start gap-2 text-sm">
                 <input
                   type="radio"
                   name="pos-reward"
+                  className="mt-1"
                   checked={rewards.offerRedemptionId === String(offer.id)}
                   onChange={() => setRewards({ offerRedemptionId: String(offer.id) })}
                 />
-                Offer · {String(offer["offerTitle"] ?? offer.id)}
+                <span className="min-w-0">
+                  <span className="block">{meta.title}</span>
+                  <span className="block text-xs text-muted-foreground">{meta.detail}</span>
+                </span>
               </label>
-            ))}
-            {rewardOptions.partners.map((coupon) => (
-              <label key={String(coupon.id)} className="flex items-center gap-2 text-sm">
+              );
+            })}
+            {rewardOptions.partners.map((coupon) => {
+              const meta = describePendingReward(allRows, coupon, "partner");
+              return (
+              <label key={String(coupon.id)} className="flex items-start gap-2 text-sm">
                 <input
                   type="radio"
                   name="pos-reward"
+                  className="mt-1"
                   checked={rewards.partnerCouponId === String(coupon.id)}
                   onChange={() => setRewards({ partnerCouponId: String(coupon.id) })}
                 />
-                Partner · {String(coupon["couponCode"])} — {String(coupon["offer"] ?? "").slice(0, 40)}
+                <span className="min-w-0">
+                  <span className="block">{meta.title}</span>
+                  <span className="block text-xs text-muted-foreground">{meta.detail}</span>
+                </span>
               </label>
-            ))}
+              );
+            })}
             {selectedFreeService && quote.rewardDiscount <= 0 ? (
               <p className="text-sm text-amber-700 dark:text-amber-400">
                 This prize is claimed by service id. Add that same service to the bill, or re-save the Prize wheel slice

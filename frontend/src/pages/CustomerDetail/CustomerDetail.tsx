@@ -28,6 +28,7 @@ import { customerService } from "@/services/customer.service";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { ensureCustomerReferralCode } from "@/pages/Loyalty/referral-service";
 import { orgPublicSlug } from "@/pages/Loyalty/referral-share-url";
+import { describePendingReward } from "@/pages/Loyalty/rewards/pending-reward-label";
 import { getCustomerRewardOptions, rewardCustomerIds } from "@/pages/Loyalty/rewards/reward-quote";
 
 export function CustomerDetailPage() {
@@ -135,24 +136,25 @@ export function CustomerDetailPage() {
   }, [allRows, customerRow]);
 
   const unclaimedRewards = useMemo(() => {
-    const lines: { id: string; primary: string }[] = [];
+    const lines: { id: string; primary: string; secondary: string }[] = [];
     for (const w of claimRewards.wheelSpins) {
-      lines.push({ id: `w-${w.id}`, primary: `Wheel · ${String(w["label"] ?? "Prize")}` });
+      const d = describePendingReward(allRows, w, "wheel");
+      lines.push({ id: `w-${w.id}`, primary: d.title, secondary: d.detail });
     }
     for (const s of claimRewards.scratchPlays) {
-      lines.push({ id: `s-${s.id}`, primary: `Scratch · ${String(s["label"] ?? "Prize")}` });
+      const d = describePendingReward(allRows, s, "scratch");
+      lines.push({ id: `s-${s.id}`, primary: d.title, secondary: d.detail });
     }
     for (const o of claimRewards.offers) {
-      lines.push({ id: `o-${o.id}`, primary: `Offer · ${String(o["offerTitle"] ?? o.id)}` });
+      const d = describePendingReward(allRows, o, "offer");
+      lines.push({ id: `o-${o.id}`, primary: d.title, secondary: d.detail });
     }
     for (const p of claimRewards.partners) {
-      lines.push({
-        id: `p-${p.id}`,
-        primary: `Partner · ${String(p["offer"] ?? p["couponCode"] ?? "Gift")}`,
-      });
+      const d = describePendingReward(allRows, p, "partner");
+      lines.push({ id: `p-${p.id}`, primary: d.title, secondary: d.detail });
     }
     return lines;
-  }, [claimRewards]);
+  }, [allRows, claimRewards]);
 
   if (loadingCustomer && !detail) {
     return (
@@ -437,7 +439,7 @@ export function CustomerDetailPage() {
             items={unclaimedRewards.map((r) => ({
               id: r.id,
               primary: r.primary,
-              secondary: "Pending · claim on the next POS bill",
+              secondary: `${r.secondary} · claim on next POS bill`,
             }))}
           />
         )}
