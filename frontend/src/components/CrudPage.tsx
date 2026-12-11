@@ -497,19 +497,46 @@ export function CrudPage({
         ) : view === "card" ? (
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {filtered.map((row) => {
+              const displayRow = effectiveRow(row);
               const titleField = tableFields.find((f) => f.name === "name") ?? tableFields[0];
-              const title = titleField ? cellText(titleField, row) : String(row.id);
+              const title = titleField ? cellText(titleField, displayRow) : String(row.id);
               return (
-                <div key={String(row.id)} className="rounded-xl border border-border bg-background p-4 shadow-sm">
+                <div
+                  key={String(row.id)}
+                  className={
+                    rowNavigate
+                      ? "cursor-pointer rounded-xl border border-border bg-background p-4 shadow-sm hover:bg-muted/40"
+                      : "rounded-xl border border-border bg-background p-4 shadow-sm"
+                  }
+                  onClick={rowNavigate ? () => rowNavigate(displayRow) : undefined}
+                  onKeyDown={
+                    rowNavigate
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            rowNavigate(displayRow);
+                          }
+                        }
+                      : undefined
+                  }
+                  role={rowNavigate ? "link" : undefined}
+                  tabIndex={rowNavigate ? 0 : undefined}
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate font-medium">{title}</p>
                       <p className="font-mono text-[11px] text-muted-foreground">{String(row.id)}</p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">{locName(row["locationId"])}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {resolveOutletName?.(displayRow) ?? locName(displayRow["locationId"])}
+                      </p>
                     </div>
                     {showActions && (
-                    <div className="flex shrink-0 items-center gap-0.5">
-                      {rowActions?.(row)}
+                    <div
+                      className="flex shrink-0 items-center gap-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                      onKeyDown={(e) => e.stopPropagation()}
+                    >
+                      {rowActions?.(displayRow)}
                       {(canEditHereRow || readOnly) && (
                       <Button
                         variant="ghost"
@@ -542,8 +569,8 @@ export function CrudPage({
                     {tableFields
                       .filter((f) => f !== titleField)
                       .map((f) => {
-                        const text = cellText(f, row);
-                        const custom = renderCell?.(f, row, text);
+                        const text = cellText(f, displayRow);
+                        const custom = renderCell?.(f, displayRow, text);
                         return (
                           <div key={f.name} className="flex items-start justify-between gap-3">
                             <dt className="text-xs text-muted-foreground">{t(f.label)}</dt>

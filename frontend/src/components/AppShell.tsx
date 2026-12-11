@@ -20,16 +20,18 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [open, setOpen] = useState(false);
   const { user, signOut } = useAuth();
-  const { org, scopeLabel } = useTenant();
+  const { org, scopeLabel, loading: tenantLoading } = useTenant();
   const { allowedNav } = usePermissions();
   const navigate = useNavigate();
   const t = useT();
   const { reloadCollections } = useData();
+  const orgReady = Number(org.orgId) > 0;
 
   useEffect(() => {
+    if (tenantLoading || !orgReady) return;
     const keys = collectionKeysForPath(pathname);
     if (keys.length > 0) void reloadCollections(keys);
-  }, [pathname, reloadCollections]);
+  }, [pathname, reloadCollections, tenantLoading, orgReady]);
 
   const allowed = user?.role === "SUPER_ADMIN" ? "all" : allowedNav;
   const breadcrumb = adminBreadcrumbLabel(pathname);

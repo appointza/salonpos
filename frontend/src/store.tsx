@@ -81,7 +81,8 @@ async function loadCollectionFromApi(collection: string, orgId: number, bustCach
   const items = authTokenStore.getAccessToken()
     ? await service.select(req)
     : await service.selectPublic(req);
-  const rows = items.map((item) => toRow(item as Record<string, unknown>));
+  const list = Array.isArray(items) ? items : [];
+  const rows = list.map((item) => toRow(item as Record<string, unknown>));
   collectionCache.set(cacheKey, { at: Date.now(), rows });
   return rows;
 }
@@ -194,6 +195,28 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setDb(next);
   }, []);
 
+  const reloadGen = useRef(0);
+
+  /** Backfill outlet/locationId once tenant locations arrive (cold load often enriches too early). */
+  useEffect(() => {
+    if (!org.locations.length) return;
+    persist((prev) => {
+      const rows = prev["invoices"];
+      if (!rows?.length) return prev;
+      const nextRows = enrichInvoiceRows(rows, org);
+      const changed = nextRows.some((row, i) => {
+        const cur = rows[i];
+        return (
+          String(row["locationId"] ?? "") !== String(cur?.["locationId"] ?? "") ||
+          String(row["outlet"] ?? "") !== String(cur?.["outlet"] ?? "") ||
+          String(row["orgId"] ?? "") !== String(cur?.["orgId"] ?? "")
+        );
+      });
+      if (!changed) return prev;
+      return { ...prev, invoices: nextRows };
+    });
+  }, [org, persist]);
+
   const reloadCollections = useCallback(
     async (keys: string[]) => {
       if (typeof window !== "undefined" && isPublicSalonBrowserPath(window.location.pathname)) return false;
@@ -209,6 +232,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       const wanted = [...new Set(keys.filter((k) => Boolean(ENTITY_SERVICE_MAP[k]) && !LOCAL_ONLY.has(k)))];
       if (wanted.length === 0) return true;
+      const gen = ++reloadGen.current;
       for (const key of wanted) collectionCache.delete(`${oid}:${key}`);
       const failures: string[] = [];
       const loaded = await loadCollectionsFromApi(oid, wanted, (key, message) => {
@@ -221,6 +245,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           },
         });
       });
+      if (gen !== reloadGen.current) return false;
       const pairs = Object.entries(loaded) as [string, Row[]][];
       persist((prev) => {
         const next: Db = { ...prev };
