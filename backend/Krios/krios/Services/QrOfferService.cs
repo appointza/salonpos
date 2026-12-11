@@ -1,5 +1,6 @@
 using Krios.Models.Krios;
 using Krios.Utils;
+using Microsoft.Extensions.Caching.Memory;
 using System.Data.Common;
 
 namespace Krios.Services.Krios
@@ -9,15 +10,32 @@ namespace Krios.Services.Krios
         private readonly IDbProvider dbprovider;
         private readonly IQueryBuilderProvider querybuilderprovider;
         private readonly RequestState requeststate;
+        private readonly IMemoryCache memoryCache;
+        private readonly LocationService locationService;
+        private readonly OrganizationService organizationService;
 
         public QrOfferService(
             IDbProvider dbprovider,
             IQueryBuilderProvider querybuilderprovider,
-            RequestState requeststate)
+            RequestState requeststate,
+            IMemoryCache memoryCache,
+            LocationService locationService,
+            OrganizationService organizationService)
         {
             this.dbprovider = dbprovider;
             this.querybuilderprovider = querybuilderprovider;
             this.requeststate = requeststate;
+            this.memoryCache = memoryCache;
+            this.locationService = locationService;
+            this.organizationService = organizationService;
+        }
+
+        private async Task EvictPublicBootstrap(long orgId)
+        {
+            if (orgId <= 0) return;
+            var orgs = await organizationService.Select(new OrganizationSelectReq { orgId = orgId });
+            var slug = orgs.FirstOrDefault()?.slug;
+            await PublicBootstrapCache.EvictForOrgAsync(memoryCache, locationService, orgId, slug);
         }
 
         public async Task<List<QrOffer>> Select(QrOfferSelectReq req)
@@ -90,6 +108,7 @@ namespace Krios.Services.Krios
             using var reader = await db.Execute(cmd);
             if (await reader.ReadAsync())
                 entity.id = Convert.ToInt64(reader["id"]);
+            await EvictPublicBootstrap(entity.orgId);
         }
 
         public async Task<QrOffer> Update(QrOffer entity)
@@ -97,6 +116,7 @@ namespace Krios.Services.Krios
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
             await UpdateTransaction(db, entity);
+            await EvictPublicBootstrap(entity.orgId);
             return entity;
         }
 

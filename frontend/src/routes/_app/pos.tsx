@@ -1,7 +1,9 @@
+import { lazy, useLayoutEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Page } from "@/pages/Pos/Pos";
 
-const title = "POS — Luxe Salon CRM";
+const Page = lazy(() => import("@/pages/Pos/Pos").then((m) => ({ default: m.Page })));
+
+const title = "POS — Krios";
 const description = "Search customers by phone, bill services and products, and send receipts on WhatsApp.";
 
 function parseAppointmentSearch(raw: unknown): string | undefined {
@@ -22,5 +24,10 @@ export const Route = createFileRoute("/_app/pos")({
       { property: "og:description", content: description },
     ],
   }),
-  component: Page,
+  component: function PosRoute() {
+    useLayoutEffect(() => {
+      document.title = title;
+    }, []);
+    return <Page />;
+  },
 });

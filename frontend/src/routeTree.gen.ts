@@ -66,6 +66,8 @@ import { Route as AppCouponsCouponIdRouteImport } from './routes/_app/coupons/$c
 import { Route as AppCustomersCustomerIdRouteImport } from './routes/_app/customers/$customerId'
 import { Route as AppGrowthIndexRouteImport } from './routes/_app/growth.index'
 import { Route as AppGrowthClaimRouteImport } from './routes/_app/growth.claim'
+import { Route as AppInvoicesIndexRouteImport } from './routes/_app/invoices.index'
+import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppLoyaltyIndexRouteImport } from './routes/_app/loyalty/index'
 import { Route as AppLoyaltyCatalogRouteImport } from './routes/_app/loyalty/catalog'
 import { Route as AppLoyaltyCheckinsRouteImport } from './routes/_app/loyalty/checkins'
@@ -82,6 +84,7 @@ import { Route as AppLoyaltyRewardsRouteImport } from './routes/_app/loyalty/rew
 import { Route as AppLoyaltyScratchRouteImport } from './routes/_app/loyalty/scratch'
 import { Route as AppLoyaltyWheelRouteImport } from './routes/_app/loyalty/wheel'
 import { Route as AppCouponsCouponIdCodesRouteImport } from './routes/_app/coupons/$couponId.codes'
+import { Route as AppInvoicesInvoiceIdPrintRouteImport } from './routes/_app/invoices.$invoiceId.print'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -367,6 +370,16 @@ const AppGrowthClaimRoute = AppGrowthClaimRouteImport.update({
   path: '/claim',
   getParentRoute: () => AppGrowthRoute,
 } as any)
+const AppInvoicesIndexRoute = AppInvoicesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppInvoicesRoute,
+} as any)
+const AppInvoicesInvoiceIdRoute = AppInvoicesInvoiceIdRouteImport.update({
+  id: '/$invoiceId',
+  path: '/$invoiceId',
+  getParentRoute: () => AppInvoicesRoute,
+} as any)
 const AppLoyaltyIndexRoute = AppLoyaltyIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -447,6 +460,12 @@ const AppCouponsCouponIdCodesRoute = AppCouponsCouponIdCodesRouteImport.update({
   path: '/codes',
   getParentRoute: () => AppCouponsCouponIdRoute,
 } as any)
+const AppInvoicesInvoiceIdPrintRoute =
+  AppInvoicesInvoiceIdPrintRouteImport.update({
+    id: '/print',
+    path: '/print',
+    getParentRoute: () => AppInvoicesInvoiceIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -476,7 +495,7 @@ export interface FileRoutesByFullPath {
   '/front-desk': typeof AppFrontDeskRoute
   '/growth': typeof AppGrowthRouteWithChildren
   '/inventory': typeof AppInventoryRoute
-  '/invoices': typeof AppInvoicesRoute
+  '/invoices': typeof AppInvoicesRouteWithChildren
   '/leaves': typeof AppLeavesRoute
   '/loyalty': typeof AppLoyaltyRouteWithChildren
   '/memberships': typeof AppMembershipsRoute
@@ -504,6 +523,7 @@ export interface FileRoutesByFullPath {
   '/coupons/$couponId': typeof AppCouponsCouponIdRouteWithChildren
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/growth/claim': typeof AppGrowthClaimRoute
+  '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRouteWithChildren
   '/loyalty/catalog': typeof AppLoyaltyCatalogRoute
   '/loyalty/checkins': typeof AppLoyaltyCheckinsRoute
   '/loyalty/coupons': typeof AppLoyaltyCouponsRoute
@@ -519,8 +539,10 @@ export interface FileRoutesByFullPath {
   '/loyalty/scratch': typeof AppLoyaltyScratchRoute
   '/loyalty/wheel': typeof AppLoyaltyWheelRoute
   '/growth/': typeof AppGrowthIndexRoute
+  '/invoices/': typeof AppInvoicesIndexRoute
   '/loyalty/': typeof AppLoyaltyIndexRoute
   '/coupons/$couponId/codes': typeof AppCouponsCouponIdCodesRoute
+  '/invoices/$invoiceId/print': typeof AppInvoicesInvoiceIdPrintRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -547,7 +569,6 @@ export interface FileRoutesByTo {
   '/franchises': typeof AppFranchisesRoute
   '/front-desk': typeof AppFrontDeskRoute
   '/inventory': typeof AppInventoryRoute
-  '/invoices': typeof AppInvoicesRoute
   '/leaves': typeof AppLeavesRoute
   '/memberships': typeof AppMembershipsRoute
   '/offers': typeof AppOffersRoute
@@ -574,6 +595,7 @@ export interface FileRoutesByTo {
   '/coupons/$couponId': typeof AppCouponsCouponIdRouteWithChildren
   '/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/growth/claim': typeof AppGrowthClaimRoute
+  '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRouteWithChildren
   '/loyalty/catalog': typeof AppLoyaltyCatalogRoute
   '/loyalty/checkins': typeof AppLoyaltyCheckinsRoute
   '/loyalty/coupons': typeof AppLoyaltyCouponsRoute
@@ -589,8 +611,10 @@ export interface FileRoutesByTo {
   '/loyalty/scratch': typeof AppLoyaltyScratchRoute
   '/loyalty/wheel': typeof AppLoyaltyWheelRoute
   '/growth': typeof AppGrowthIndexRoute
+  '/invoices': typeof AppInvoicesIndexRoute
   '/loyalty': typeof AppLoyaltyIndexRoute
   '/coupons/$couponId/codes': typeof AppCouponsCouponIdCodesRoute
+  '/invoices/$invoiceId/print': typeof AppInvoicesInvoiceIdPrintRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -622,7 +646,7 @@ export interface FileRoutesById {
   '/_app/front-desk': typeof AppFrontDeskRoute
   '/_app/growth': typeof AppGrowthRouteWithChildren
   '/_app/inventory': typeof AppInventoryRoute
-  '/_app/invoices': typeof AppInvoicesRoute
+  '/_app/invoices': typeof AppInvoicesRouteWithChildren
   '/_app/leaves': typeof AppLeavesRoute
   '/_app/loyalty': typeof AppLoyaltyRouteWithChildren
   '/_app/memberships': typeof AppMembershipsRoute
@@ -650,6 +674,7 @@ export interface FileRoutesById {
   '/_app/coupons/$couponId': typeof AppCouponsCouponIdRouteWithChildren
   '/_app/customers/$customerId': typeof AppCustomersCustomerIdRoute
   '/_app/growth/claim': typeof AppGrowthClaimRoute
+  '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRouteWithChildren
   '/_app/loyalty/catalog': typeof AppLoyaltyCatalogRoute
   '/_app/loyalty/checkins': typeof AppLoyaltyCheckinsRoute
   '/_app/loyalty/coupons': typeof AppLoyaltyCouponsRoute
@@ -665,8 +690,10 @@ export interface FileRoutesById {
   '/_app/loyalty/scratch': typeof AppLoyaltyScratchRoute
   '/_app/loyalty/wheel': typeof AppLoyaltyWheelRoute
   '/_app/growth/': typeof AppGrowthIndexRoute
+  '/_app/invoices/': typeof AppInvoicesIndexRoute
   '/_app/loyalty/': typeof AppLoyaltyIndexRoute
   '/_app/coupons/$couponId/codes': typeof AppCouponsCouponIdCodesRoute
+  '/_app/invoices/$invoiceId/print': typeof AppInvoicesInvoiceIdPrintRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -726,6 +753,7 @@ export interface FileRouteTypes {
     | '/coupons/$couponId'
     | '/customers/$customerId'
     | '/growth/claim'
+    | '/invoices/$invoiceId'
     | '/loyalty/catalog'
     | '/loyalty/checkins'
     | '/loyalty/coupons'
@@ -741,8 +769,10 @@ export interface FileRouteTypes {
     | '/loyalty/scratch'
     | '/loyalty/wheel'
     | '/growth/'
+    | '/invoices/'
     | '/loyalty/'
     | '/coupons/$couponId/codes'
+    | '/invoices/$invoiceId/print'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -769,7 +799,6 @@ export interface FileRouteTypes {
     | '/franchises'
     | '/front-desk'
     | '/inventory'
-    | '/invoices'
     | '/leaves'
     | '/memberships'
     | '/offers'
@@ -796,6 +825,7 @@ export interface FileRouteTypes {
     | '/coupons/$couponId'
     | '/customers/$customerId'
     | '/growth/claim'
+    | '/invoices/$invoiceId'
     | '/loyalty/catalog'
     | '/loyalty/checkins'
     | '/loyalty/coupons'
@@ -811,8 +841,10 @@ export interface FileRouteTypes {
     | '/loyalty/scratch'
     | '/loyalty/wheel'
     | '/growth'
+    | '/invoices'
     | '/loyalty'
     | '/coupons/$couponId/codes'
+    | '/invoices/$invoiceId/print'
   id:
     | '__root__'
     | '/'
@@ -871,6 +903,7 @@ export interface FileRouteTypes {
     | '/_app/coupons/$couponId'
     | '/_app/customers/$customerId'
     | '/_app/growth/claim'
+    | '/_app/invoices/$invoiceId'
     | '/_app/loyalty/catalog'
     | '/_app/loyalty/checkins'
     | '/_app/loyalty/coupons'
@@ -886,8 +919,10 @@ export interface FileRouteTypes {
     | '/_app/loyalty/scratch'
     | '/_app/loyalty/wheel'
     | '/_app/growth/'
+    | '/_app/invoices/'
     | '/_app/loyalty/'
     | '/_app/coupons/$couponId/codes'
+    | '/_app/invoices/$invoiceId/print'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1307,6 +1342,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppGrowthClaimRouteImport
       parentRoute: typeof AppGrowthRoute
     }
+    '/_app/invoices/': {
+      id: '/_app/invoices/'
+      path: '/'
+      fullPath: '/invoices/'
+      preLoaderRoute: typeof AppInvoicesIndexRouteImport
+      parentRoute: typeof AppInvoicesRoute
+    }
+    '/_app/invoices/$invoiceId': {
+      id: '/_app/invoices/$invoiceId'
+      path: '/$invoiceId'
+      fullPath: '/invoices/$invoiceId'
+      preLoaderRoute: typeof AppInvoicesInvoiceIdRouteImport
+      parentRoute: typeof AppInvoicesRoute
+    }
     '/_app/loyalty/': {
       id: '/_app/loyalty/'
       path: '/'
@@ -1419,6 +1468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCouponsCouponIdCodesRouteImport
       parentRoute: typeof AppCouponsCouponIdRoute
     }
+    '/_app/invoices/$invoiceId/print': {
+      id: '/_app/invoices/$invoiceId/print'
+      path: '/print'
+      fullPath: '/invoices/$invoiceId/print'
+      preLoaderRoute: typeof AppInvoicesInvoiceIdPrintRouteImport
+      parentRoute: typeof AppInvoicesInvoiceIdRoute
+    }
   }
 }
 
@@ -1484,6 +1540,31 @@ const AppGrowthRouteWithChildren = AppGrowthRoute._addFileChildren(
   AppGrowthRouteChildren,
 )
 
+interface AppInvoicesInvoiceIdRouteChildren {
+  AppInvoicesInvoiceIdPrintRoute: typeof AppInvoicesInvoiceIdPrintRoute
+}
+
+const AppInvoicesInvoiceIdRouteChildren: AppInvoicesInvoiceIdRouteChildren = {
+  AppInvoicesInvoiceIdPrintRoute: AppInvoicesInvoiceIdPrintRoute,
+}
+
+const AppInvoicesInvoiceIdRouteWithChildren =
+  AppInvoicesInvoiceIdRoute._addFileChildren(AppInvoicesInvoiceIdRouteChildren)
+
+interface AppInvoicesRouteChildren {
+  AppInvoicesInvoiceIdRoute: typeof AppInvoicesInvoiceIdRouteWithChildren
+  AppInvoicesIndexRoute: typeof AppInvoicesIndexRoute
+}
+
+const AppInvoicesRouteChildren: AppInvoicesRouteChildren = {
+  AppInvoicesInvoiceIdRoute: AppInvoicesInvoiceIdRouteWithChildren,
+  AppInvoicesIndexRoute: AppInvoicesIndexRoute,
+}
+
+const AppInvoicesRouteWithChildren = AppInvoicesRoute._addFileChildren(
+  AppInvoicesRouteChildren,
+)
+
 interface AppLoyaltyRouteChildren {
   AppLoyaltyCatalogRoute: typeof AppLoyaltyCatalogRoute
   AppLoyaltyCheckinsRoute: typeof AppLoyaltyCheckinsRoute
@@ -1540,7 +1621,7 @@ interface AppRouteChildren {
   AppFrontDeskRoute: typeof AppFrontDeskRoute
   AppGrowthRoute: typeof AppGrowthRouteWithChildren
   AppInventoryRoute: typeof AppInventoryRoute
-  AppInvoicesRoute: typeof AppInvoicesRoute
+  AppInvoicesRoute: typeof AppInvoicesRouteWithChildren
   AppLeavesRoute: typeof AppLeavesRoute
   AppLoyaltyRoute: typeof AppLoyaltyRouteWithChildren
   AppMembershipsRoute: typeof AppMembershipsRoute
@@ -1577,7 +1658,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFrontDeskRoute: AppFrontDeskRoute,
   AppGrowthRoute: AppGrowthRouteWithChildren,
   AppInventoryRoute: AppInventoryRoute,
-  AppInvoicesRoute: AppInvoicesRoute,
+  AppInvoicesRoute: AppInvoicesRouteWithChildren,
   AppLeavesRoute: AppLeavesRoute,
   AppLoyaltyRoute: AppLoyaltyRouteWithChildren,
   AppMembershipsRoute: AppMembershipsRoute,

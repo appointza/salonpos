@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,9 @@ import {
   formatServiceSpec,
 } from "@/pages/Memberships/membership";
 import { useListView } from "@/list-view";
+import { recordMembershipPlanSale } from "@/pages/Memberships/membership-sale";
+import { useTenant } from "@/tenant";
+import { toast } from "sonner";
 
 const TABS = [
   { key: "plans", label: "1. Plans" },
@@ -138,7 +141,12 @@ function PlanPreview({ editing, services }: { editing: Row; services: Row[] }) {
 
 export function Page() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("plans");
-  const { allRows, orgId } = useData();
+  const { allRows, orgId, reloadCollections } = useData();
+  const { org, location, locationId } = useTenant();
+
+  useEffect(() => {
+    void reloadCollections(["membershipPlans", "memberships", "membershipUsage"]);
+  }, [reloadCollections]);
   const plans = (allRows["membershipPlans"] ?? []).filter((p) => String(p["orgId"]) === String(orgId));
   const orgServices = useMemo(
     () =>
@@ -158,6 +166,7 @@ export function Page() {
     () =>
       plans
         .filter((p) => String(p["status"] ?? "Active") !== "Paused")
+        .filter((p) => String(p["name"] ?? "").trim().length > 0 && Number(p["price"] ?? 0) > 0)
         .map((p) => ({
           value: String(p.id),
           label: `${String(p["name"])} · ₹${Number(p["price"] ?? 0).toLocaleString("en-IN")}`,
@@ -206,6 +215,14 @@ export function Page() {
       {tab === "plans" ? (
         <CrudPage
           module={membershipPlansModule}
+          refetchOnMount={false}
+          filterRow={(row) => Boolean(String(row["name"] ?? "").trim()) && Number(row["price"] ?? 0) > 0}
+          validate={(row) => {
+            if (!String(row["name"] ?? "").trim()) return "Plan name is required.";
+            const price = Number(row["price"] ?? 0);
+            if (!Number.isFinite(price) || price <= 0) return "Plan price must be greater than zero.";
+            return null;
+          }}
           newButtonLabel="Create plan"
           inlineEditable={["status", "price"]}
           renderFormField={(field, editing, setEditing) => {
@@ -263,6 +280,12 @@ export function Page() {
       ) : tab === "members" ? (
         <CrudPage
           module={membershipsModule}
+          refetchOnMount={false}
+          validate={(row) =>
+            String(row["customer"] ?? "").trim() && String(row["planId"] ?? row["plan"] ?? "").trim()
+              ? null
+              : "Customer and membership plan are required."
+          }
           newButtonLabel="Create member"
           inlineEditable={["status"]}
           prepareNew={(row) => ({
@@ -295,6 +318,37 @@ export function Page() {
             if (field.name === "customerId") return customerOptions;
             if (field.name === "plan") return planOptions;
             return undefined;
+          }}
+          onSaved={async (row, isNew) => {
+            if (!isNew) return;
+            const plan =
+              plans.find((p) => String(p.id) === String(row["planId"] ?? "")) ??
+              plans.find((p) => String(p["name"]) === String(row["plan"] ?? ""));
+            const customer = customers.find((c) => String(c.id) === String(row["customerId"] ?? ""));
+            if (!plan || !customer) return;
+            const effLoc =
+              locationId === "all" ? String(customer["locationId"] ?? org.locations[0]?.locationId ?? "") : locationId;
+            try {
+              const res = await recordMembershipPlanSale({
+                orgId,
+                locationId: effLoc,
+                customer,
+                plan,
+                membershipId: row.id,
+                outletName:
+                  org.locations.find((l) => String(l.locationId) === String(effLoc))?.name ??
+                  String(customer["outlet"] ?? org.name),
+                orgRow: (allRows["organizations"] ?? []).find((o) => String(o["orgId"]) === String(orgId)),
+              });
+              if (res?.invoice) {
+                toast.success("Membership sale invoiced", {
+                  description: `₹${Math.round(Number(res.invoice.total ?? 0))} recorded for Reports.`,
+                });
+                await reloadCollections(["invoices", "memberships"]);
+              }
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : "Membership saved but invoice failed");
+            }
           }}
           renderFormField={(field, editing, setEditing) => {
             if (field.name === "customerId") {

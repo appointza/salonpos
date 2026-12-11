@@ -1,5 +1,6 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { CollectionErrorBoundary } from "@/components/CollectionErrorBoundary";
 import { cn } from "@/utils/utils";
 import { resolveLoyaltyRule } from "@/pages/Loyalty/loyalty-rules";
 import { useData } from "@/store";
@@ -57,7 +58,7 @@ export function GrowthTabsLayout({ children }: { children: ReactNode }) {
           );
         })}
       </div>
-      {children}
+      <CollectionErrorBoundary title="This growth section could not load">{children}</CollectionErrorBoundary>
     </div>
   );
 }

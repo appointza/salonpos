@@ -18,7 +18,7 @@ import { useTenant } from "@/tenant";
 import { useListView } from "@/list-view";
 import { deriveAttendanceRows, monthRange, staffName, type DerivedAttendance } from "@/pages/Attendance/hr";
 
-const title = "Attendance — Luxe Salon CRM";
+const title = "Attendance";
 const description = "Check-ins compared to published shifts. Approved leave fills Leave days automatically.";
 
 const moneyStatus = (s: string) =>

@@ -1,76 +1,38 @@
 import { useEffect, useState } from "react";
-import { Link, useParams, useSearch } from "@tanstack/react-router";
+import { useParams, useSearch } from "@tanstack/react-router";
 import { WalkInTerminal } from "@/components/WalkInTerminal";
-import { Button } from "@/components/ui/button";
+import { CollectionErrorBoundary } from "@/components/CollectionErrorBoundary";
 import { matchTenantBySlug, useTenant } from "@/tenant";
 
 export function Page() {
   const { orgSlug } = useParams({ from: "/$orgSlug/walk-in" });
   const { loc, ref } = useSearch({ from: "/$orgSlug/walk-in" });
-  const { tenants, org, setOrgId, loading, error, reloadTenants, ensureTenantBySlug } = useTenant();
+  const { tenants, org, setOrgId, loading, ensureTenantBySlug } = useTenant();
   const match = matchTenantBySlug(tenants, orgSlug);
-  const [lookupDone, setLookupDone] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     if (match && match.orgId !== org.orgId) setOrgId(match.orgId);
   }, [match, org.orgId, setOrgId]);
 
   useEffect(() => {
-    if (loading || match) return;
-    let cancelled = false;
-    void ensureTenantBySlug(orgSlug).finally(() => {
-      if (!cancelled) setLookupDone(true);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (match || loading) return;
+    void ensureTenantBySlug(orgSlug);
   }, [loading, match, orgSlug, ensureTenantBySlug]);
 
-  if (match) {
-    return (
+  return (
+    <CollectionErrorBoundary
+      key={retryKey}
+      title="Walk-in check-in could not load"
+      onRetry={() => setRetryKey((k) => k + 1)}
+    >
       <WalkInTerminal
         publicMode
-        bookingOrgId={match.orgId}
-        orgSlug={match.slug}
-        initialLocationId={loc}
+        bookingOrgId={match?.orgId}
+        orgSlug={orgSlug}
+        initialLocationId={loc != null ? String(loc) : undefined}
         initialReferralCode={ref}
       />
-    );
-  }
-
-  if (loading || !lookupDone) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-        <p className="text-sm text-muted-foreground">Loading walk-in check-in…</p>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-        <div className="max-w-md text-center">
-          <h1 className="font-display text-2xl">Walk-in check-in is unavailable</h1>
-          <p className="mt-2 text-sm text-muted-foreground">The salon list did not load. Start the API, then try again.</p>
-          <Button className="mt-6" onClick={() => void reloadTenants()}>
-            Try again
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
-      <div className="max-w-md text-center">
-        <h1 className="font-display text-2xl">Walk-in page not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          No business is using <span className="font-mono">/{orgSlug}/walk-in</span> yet.
-        </p>
-        <Button className="mt-6" asChild>
-          <Link to="/register">Claim this URL</Link>
-        </Button>
-      </div>
-    </div>
+    </CollectionErrorBoundary>
   );
 }

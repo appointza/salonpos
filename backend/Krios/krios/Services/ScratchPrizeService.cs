@@ -1,6 +1,7 @@
 using Krios.Models.Krios;
 using Krios.Utils;
 using System.Data.Common;
+using System.Linq;
 
 namespace Krios.Services.Krios
 {
@@ -50,6 +51,9 @@ namespace Krios.Services.Krios
             using DbDataReader reader = await db.Execute(command);
             while (await reader.ReadAsync())
                 result.Add(Map(reader));
+
+            if (req.orgId > 0)
+                result = result.Where(p => p.orgId == req.orgId).ToList();
 
             return result;
         }

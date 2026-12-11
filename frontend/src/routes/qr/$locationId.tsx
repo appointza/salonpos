@@ -1,6 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { QrCheckinPage } from "@/pages/QrLocation/QrLocation";
+import { DataProvider } from "@/store";
 
+function QrCheckinRoute() {
+  return (
+    <DataProvider>
+      <QrCheckinPage />
+    </DataProvider>
+  );
+}
 
 export const Route = createFileRoute("/qr/$locationId")({
   head: () => ({
@@ -9,5 +17,5 @@ export const Route = createFileRoute("/qr/$locationId")({
       { name: "description", content: "Scan, verify on WhatsApp OTP, earn stamps or spin for a prize." },
     ],
   }),
-  component: QrCheckinPage,
+  component: QrCheckinRoute,
 });

@@ -1,6 +1,7 @@
 using Krios.Models.Krios;
 using Krios.Utils;
 using System.Data.Common;
+using System.Linq;
 
 namespace Krios.Services.Krios
 {
@@ -82,7 +83,7 @@ namespace Krios.Services.Krios
 
             var today = DateTime.UtcNow.Date;
             var actor = requeststate.usercontext.id > 0 ? requeststate.usercontext.id.ToString() : "system";
-            entity.status = string.IsNullOrWhiteSpace(entity.status) ? "Active" : entity.status;
+            entity.status = string.IsNullOrWhiteSpace(entity.status) ? "Pending" : entity.status;
             if (entity.createdon == null) entity.createdon = today;
             if (entity.updatedon == null) entity.updatedon = today;
             if (string.IsNullOrWhiteSpace(entity.createdby)) entity.createdby = actor;
@@ -234,6 +235,17 @@ namespace Krios.Services.Krios
         {
             var value = reader[column];
             return value != DBNull.Value && Convert.ToBoolean(value);
+        }
+
+        public async Task<bool> RedeemAtPosTransaction(IDb db, long playId, long invoiceId)
+        {
+            if (playId <= 0) return false;
+            var rows = await SelectTransaction(db, new ScratchPlaySelectReq { id = playId });
+            var play = rows.FirstOrDefault();
+            if (play == null || !string.Equals(play.status, "Pending", StringComparison.OrdinalIgnoreCase)) return false;
+            play.status = "Redeemed";
+            play.referenceId = invoiceId;
+            return await UpdateTransaction(db, play);
         }
     }
 }

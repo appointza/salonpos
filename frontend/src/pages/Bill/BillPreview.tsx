@@ -1,6 +1,6 @@
 import { salonLogoUrl } from "@/brand";
 import {
-  gstInclusive,
+  gstExclusive,
   money2,
   type BillPreviewLine,
   type BillSettings,
@@ -38,12 +38,13 @@ export function BillPreview({
   payment = "Cash",
 }: Props) {
   const items = lines?.length ? lines : sampleBillLines(settings.defaultGstRate);
-  const total = items.reduce((s, l) => s + l.amount, 0);
+  const subtotal = items.reduce((s, l) => s + l.amount, 0);
+  const total = items.reduce((s, l) => s + gstExclusive(l.amount, l.gstRate).total, 0);
   const qty = items.reduce((s, l) => s + l.qty, 0);
   const paid = cashReceived ?? total;
   const balance = Math.max(0, total - paid);
   const gstRate = items[0]?.gstRate ?? settings.defaultGstRate;
-  const gst = gstInclusive(total, gstRate);
+  const gst = gstExclusive(subtotal, gstRate);
   const name = settings.legalName.trim();
   const cityLine = [settings.city, settings.pincode].filter(Boolean).join("-");
 
@@ -116,14 +117,14 @@ export function BillPreview({
         </thead>
         <tbody>
           {items.map((line, i) => {
-            const row = gstInclusive(line.amount, line.gstRate);
+            const row = gstExclusive(line.amount, line.gstRate);
             return (
               <tr key={`${line.name}-${i}`}>
                 <td className="py-1 pr-1 uppercase">{line.name}</td>
                 <td className="py-1 text-right tabular-nums">{money2(row.taxable / Math.max(1, line.qty))}</td>
                 <td className="py-1 text-right tabular-nums">{line.qty}</td>
                 <td className="py-1 text-right tabular-nums">{line.gstRate}</td>
-                <td className="py-1 text-right tabular-nums">{money2(line.amount)}</td>
+                <td className="py-1 text-right tabular-nums">{money2(row.total)}</td>
               </tr>
             );
           })}

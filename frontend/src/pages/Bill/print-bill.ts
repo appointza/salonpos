@@ -7,7 +7,8 @@ import {
   type BillPreviewLine,
   type BillSettings,
 } from "@/pages/Settings/bill-settings";
-import type { Row } from "@/store";
+import { claimedRewardFooterNotes } from "@/pages/Invoices/invoice-claimed-rewards";
+import type { Db, Row } from "@/store";
 
 export type PrintBillInput = {
   settings: BillSettings;
@@ -18,6 +19,8 @@ export type PrintBillInput = {
   lines: BillPreviewLine[];
   payment?: string;
   cashReceived?: number;
+  /** Extra lines after payment (e.g. partner gift to hand over). */
+  footerNotes?: string[];
 };
 
 function escapeHtml(value: string) {
@@ -175,6 +178,10 @@ function receiptHtml(input: PrintBillInput) {
   <div class="pay">${escapeHtml(payment)} Received : ${money2(paid)} &nbsp; Balance : ${money2(balance)}</div>
   <div>Tot Qty: ${qty}</div>
   ${gstTable}
+  ${(input.footerNotes ?? [])
+    .filter(Boolean)
+    .map((note) => `<div class="foot" style="margin-top:8px;font-weight:700;">${escapeHtml(note)}</div>`)
+    .join("")}
   ${input.settings.footer ? `<div class="foot">${escapeHtml(input.settings.footer)}</div>` : ""}
   ${input.settings.softwareBy ? `<div class="soft">${escapeHtml(input.settings.softwareBy)}</div>` : ""}
 </body>
@@ -216,7 +223,7 @@ export function printSalonBill(input: PrintBillInput): boolean {
 
   const images = Array.from(win.document.images);
   if (!images.length) {
-    window.setTimeout(runPrint, 50);
+    window.setTimeout(runPrint, 300);
     return true;
   }
   let pending = images.length;
@@ -235,7 +242,14 @@ export function printSalonBill(input: PrintBillInput): boolean {
   return true;
 }
 
-export function printInvoiceRow(row: Row, settings: BillSettings, salonName: string, logo?: string | null): boolean {
+export function printInvoiceRow(
+  row: Row,
+  settings: BillSettings,
+  salonName: string,
+  logo?: string | null,
+  db?: Db,
+): boolean {
+  const footerNotes = db ? claimedRewardFooterNotes(db, row.id, settings) : undefined;
   return printSalonBill({
     settings,
     salonName,
@@ -245,5 +259,6 @@ export function printInvoiceRow(row: Row, settings: BillSettings, salonName: str
     lines: linesFromInvoice(row, settings.defaultGstRate),
     payment: String(row["payment"] || "Cash"),
     cashReceived: Number(row["total"] ?? 0),
+    footerNotes,
   });
 }

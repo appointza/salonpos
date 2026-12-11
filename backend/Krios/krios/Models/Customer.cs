@@ -100,5 +100,7 @@ namespace Krios.Models.Krios
         public string reason { get; set; } = "";
         public string referrerName { get; set; } = "";
         public string title { get; set; } = "";
+        public string guestOfferTitle { get; set; } = "";
+        public string guestOfferSegment { get; set; } = "";
     }
 }

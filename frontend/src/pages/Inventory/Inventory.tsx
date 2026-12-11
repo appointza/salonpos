@@ -12,7 +12,7 @@ import { useTenant } from "@/tenant";
 import { useListView } from "@/list-view";
 import { signedQty, skuName, useStockService } from "@/pages/Inventory/stock";
 
-const title = "Inventory — Luxe Salon CRM";
+const title = "Inventory";
 const description = "Remaining stock is Opening + Purchases − Sales − Used. Movements are the audit trail.";
 
 const TABS = [
@@ -140,6 +140,7 @@ export function Page() {
             return undefined;
           }}
           extraFields={({ editing }) => <StockAdjustPanel editing={editing} />}
+          validate={(row) => (String(row["name"] ?? "").trim() ? null : "Product name is required.")}
         />
       ) : (
         <MovementLedger />

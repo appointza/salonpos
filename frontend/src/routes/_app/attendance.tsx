@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/Attendance/Attendance";
 
-const title = "Attendance — Luxe Salon CRM";
+const title = "Attendance";
 const description = "Check-ins compared to published shifts. Approved leave fills Leave days automatically.";
 
 export const Route = createFileRoute("/_app/attendance")({

@@ -1,5 +1,7 @@
+import { lazy, useLayoutEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { CouponsLayout } from "@/pages/Coupons/Coupons";
+
+const CouponsLayout = lazy(() => import("@/pages/Coupons/Coupons").then((m) => ({ default: m.CouponsLayout })));
 
 const title = "Coupon management — Krios";
 const description = "Create coupon schemes, generate code pools, and track redemptions at POS.";
@@ -13,5 +15,10 @@ export const Route = createFileRoute("/_app/coupons")({
       { property: "og:description", content: description },
     ],
   }),
-  component: CouponsLayout,
+  component: function CouponsRoute() {
+    useLayoutEffect(() => {
+      document.title = title;
+    }, []);
+    return <CouponsLayout />;
+  },
 });

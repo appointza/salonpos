@@ -15,15 +15,20 @@ namespace Krios.Services.Krios
         private readonly LoyaltyTransactionService loyaltyTransactionService;
         private readonly MembershipService membershipService;
         private readonly MembershipPlanService membershipPlanService;
+        private readonly MembershipUsageService membershipUsageService;
         private readonly ServiceService serviceService;
         private readonly StaffService staffService;
         private readonly CommissionService commissionService;
         private readonly AppointmentService appointmentService;
         private readonly WheelSpinService wheelSpinService;
         private readonly WheelSegmentService wheelSegmentService;
+        private readonly ScratchPlayService scratchPlayService;
+        private readonly ScratchPrizeService scratchPrizeService;
         private readonly CouponService couponService;
         private readonly InventoryService inventoryService;
         private readonly InventoryStockService inventoryStockService;
+        private static bool invoiceDiscountColumnsReady;
+        private static bool invoiceClientRequestColumnReady;
 
         public InvoiceService(
             IDbProvider dbprovider,
@@ -35,12 +40,15 @@ namespace Krios.Services.Krios
             LoyaltyTransactionService loyaltyTransactionService,
             MembershipService membershipService,
             MembershipPlanService membershipPlanService,
+            MembershipUsageService membershipUsageService,
             ServiceService serviceService,
             StaffService staffService,
             CommissionService commissionService,
             AppointmentService appointmentService,
             WheelSpinService wheelSpinService,
             WheelSegmentService wheelSegmentService,
+            ScratchPlayService scratchPlayService,
+            ScratchPrizeService scratchPrizeService,
             CouponService couponService,
             InventoryService inventoryService,
             InventoryStockService inventoryStockService)
@@ -54,12 +62,15 @@ namespace Krios.Services.Krios
             this.loyaltyTransactionService = loyaltyTransactionService;
             this.membershipService = membershipService;
             this.membershipPlanService = membershipPlanService;
+            this.membershipUsageService = membershipUsageService;
             this.serviceService = serviceService;
             this.staffService = staffService;
             this.commissionService = commissionService;
             this.appointmentService = appointmentService;
             this.wheelSpinService = wheelSpinService;
             this.wheelSegmentService = wheelSegmentService;
+            this.scratchPlayService = scratchPlayService;
+            this.scratchPrizeService = scratchPrizeService;
             this.couponService = couponService;
             this.inventoryService = inventoryService;
             this.inventoryStockService = inventoryStockService;
@@ -74,8 +85,11 @@ namespace Krios.Services.Krios
 
         public async Task<List<Invoice>> SelectTransaction(IDb db, InvoiceSelectReq req)
         {
+            await EnsureInvoiceDiscountColumns(db);
             const string query = @"
-                SELECT id, ""orgId"", ""locationId"", customer, outlet, date, items, subtotal, discount, ""gstRate"", tax, total, payment, status, createdby, createdon, updatedby, updatedon, ""customerId"", ""membershipId""
+                SELECT id, ""orgId"", ""locationId"", customer, outlet, date, items, subtotal, discount,
+                       ""membershipDiscount"", ""couponDiscount"", ""rewardDiscount"", ""pointsValue"",
+                       ""gstRate"", tax, total, payment, status, createdby, createdon, updatedby, updatedon, ""customerId"", ""membershipId""
                 FROM invoices
             ";
 
@@ -92,7 +106,7 @@ namespace Krios.Services.Krios
                 qb.AddParameter("status", "=", "status", req.status, DbTypes.Types.String);
             else
                 qb.AddParameter("status", "<>", "status", "Inactive", DbTypes.Types.String);
-            qb.AddOrderBy(QueryBuilder.Order.ASC, "id");
+            qb.AddOrderBy(QueryBuilder.Order.DESC, "id");
             var command = qb.GetCommand(db);
 
             var result = new List<Invoice>();
@@ -113,12 +127,18 @@ namespace Krios.Services.Krios
 
         public async Task InsertTransaction(IDb db, Invoice entity)
         {
+            await EnsureInvoiceDiscountColumns(db);
+            await EnsureInvoiceClientRequestColumn(db);
             const string query = @"
                 INSERT INTO invoices (
-                    ""orgId"", ""locationId"", customer, outlet, date, items, subtotal, discount, ""gstRate"", tax, total, payment, status, createdby, createdon, updatedby, updatedon, ""customerId"", ""membershipId""
+                    ""orgId"", ""locationId"", customer, outlet, date, items, subtotal, discount,
+                    ""membershipDiscount"", ""couponDiscount"", ""rewardDiscount"", ""pointsValue"",
+                    ""gstRate"", tax, total, payment, status, createdby, createdon, updatedby, updatedon, ""customerId"", ""membershipId"", ""clientRequestId""
                 )
                 VALUES (
-                    @orgId, @locationId, @customer, @outlet, @date, @items, @subtotal, @discount, @gstRate, @tax, @total, @payment, @status, @createdby, @createdon, @updatedby, @updatedon, @customerId, @membershipId
+                    @orgId, @locationId, @customer, @outlet, @date, @items, @subtotal, @discount,
+                    @membershipDiscount, @couponDiscount, @rewardDiscount, @pointsValue,
+                    @gstRate, @tax, @total, @payment, @status, @createdby, @createdon, @updatedby, @updatedon, @customerId, @membershipId, @clientRequestId
                 )
                 RETURNING id;
             ";
@@ -149,6 +169,7 @@ namespace Krios.Services.Krios
 
         public async Task<bool> UpdateTransaction(IDb db, Invoice entity)
         {
+            await EnsureInvoiceDiscountColumns(db);
             const string query = @"
                 UPDATE invoices SET
                     ""orgId"" = @orgId,
@@ -159,6 +180,10 @@ namespace Krios.Services.Krios
                     items = @items,
                     subtotal = @subtotal,
                     discount = @discount,
+                    ""membershipDiscount"" = @membershipDiscount,
+                    ""couponDiscount"" = @couponDiscount,
+                    ""rewardDiscount"" = @rewardDiscount,
+                    ""pointsValue"" = @pointsValue,
                     ""gstRate"" = @gstRate,
                     tax = @tax,
                     total = @total,
@@ -220,6 +245,23 @@ namespace Krios.Services.Krios
             await db.BeginTransaction();
             try
             {
+                var clientKey = (req.clientRequestId ?? "").Trim();
+                if (!string.IsNullOrEmpty(clientKey) && req.orgId > 0)
+                {
+                    var prior = await FindByClientRequestIdTransaction(db, req.orgId, clientKey);
+                    if (prior != null)
+                    {
+                        var priorQuote = await QuoteTransaction(db, req);
+                        await db.RollbackTransaction();
+                        return new InvoiceCompleteSaleRes
+                        {
+                            invoice = prior,
+                            quote = priorQuote,
+                            pointsAfter = await LoyaltyTransactionService.GetCustomerPoints(db, req.customerId),
+                        };
+                    }
+                }
+
                 var quote = await QuoteTransaction(db, req);
                 if (!string.IsNullOrWhiteSpace(quote.errorMessage))
                 {
@@ -274,12 +316,17 @@ namespace Krios.Services.Krios
                     items = string.Join(", ", req.lines.Select(l => $"{l.name} x{l.qty}")),
                     subtotal = quote.subtotal,
                     discount = quote.otherDiscount,
+                    membershipDiscount = quote.membershipDiscount,
+                    couponDiscount = quote.couponDiscount,
+                    rewardDiscount = quote.rewardDiscount,
+                    pointsValue = quote.loyaltyValue,
                     gstRate = req.lines.FirstOrDefault()?.gstRate ?? 18,
                     tax = quote.tax,
                     total = quote.total,
                     payment = req.payment,
                     status = "Paid",
                     membershipId = customer.membershipId,
+                    clientRequestId = clientKey,
                 };
                 await InsertTransaction(db, invoice);
 
@@ -366,7 +413,23 @@ namespace Krios.Services.Krios
                 await customerService.UpdateTransaction(db, customer);
 
                 if (req.rewards?.wheelSpinId > 0)
-                    await wheelSpinService.RedeemAtPosTransaction(db, req.rewards.wheelSpinId, invoice.id);
+                {
+                    if (!await wheelSpinService.RedeemAtPosTransaction(db, req.rewards.wheelSpinId, invoice.id))
+                    {
+                        await db.RollbackTransaction();
+                        return new InvoiceCompleteSaleRes { errorMessage = "Wheel prize was already redeemed or is not available." };
+                    }
+                }
+                if (req.rewards?.scratchPlayId > 0)
+                {
+                    if (!await scratchPlayService.RedeemAtPosTransaction(db, req.rewards.scratchPlayId, invoice.id))
+                    {
+                        await db.RollbackTransaction();
+                        return new InvoiceCompleteSaleRes { errorMessage = "Scratch prize was already redeemed or is not available." };
+                    }
+                }
+
+                await ClaimCouponCodesTransaction(db, req, invoice.id, effLocation);
 
                 if (req.appointmentId > 0)
                     await appointmentService.CompleteForInvoiceTransaction(db, req.appointmentId, invoice.id);
@@ -469,18 +532,19 @@ namespace Krios.Services.Krios
             res.expiryMonths = rule.expiryMonths;
 
             decimal membershipDiscount = 0;
-            if (customer.membershipId > 0)
+            var memberships = await membershipService.SelectTransaction(db, new MembershipSelectReq { orgId = req.orgId });
+            var mem = MembershipBenefitCalculator.ResolveLiveMembership(memberships, customer);
+            if (mem != null)
             {
-                var memberships = await membershipService.SelectTransaction(db, new MembershipSelectReq { orgId = req.orgId });
-                var mem = memberships.FirstOrDefault(m => m.id == customer.membershipId);
-                if (mem != null && string.Equals(mem.status, "Active", StringComparison.OrdinalIgnoreCase))
+                var plans = await membershipPlanService.SelectTransaction(db, new MembershipPlanSelectReq { orgId = req.orgId });
+                var plan = plans.FirstOrDefault(p => p.id == mem.planId) ?? plans.FirstOrDefault(p => p.name == mem.plan);
+                var services = await serviceService.SelectTransaction(db, new ServiceSelectReq { orgId = req.orgId });
+                var usage = await membershipUsageService.SelectTransaction(db, new MembershipUsageSelectReq
                 {
-                    var plans = await membershipPlanService.SelectTransaction(db, new MembershipPlanSelectReq { orgId = req.orgId });
-                    var plan = plans.FirstOrDefault(p => p.id == mem.planId) ?? plans.FirstOrDefault(p => p.name == mem.plan);
-                    var extraPct = plan?.extraDiscountPct ?? 0;
-                    if (extraPct > 0)
-                        membershipDiscount = Math.Round(req.lines.Sum(l => l.price * l.qty) * (extraPct / 100m), 0);
-                }
+                    orgId = req.orgId,
+                    customerId = customer.id,
+                });
+                membershipDiscount = MembershipBenefitCalculator.CalculateDiscount(mem, plan, usage, services, req.lines);
             }
 
             res.subtotal = req.lines.Sum(l => l.price * l.qty);
@@ -525,6 +589,41 @@ namespace Krios.Services.Krios
                     }
                 }
             }
+
+            if (req.rewards?.scratchPlayId > 0)
+            {
+                var plays = await scratchPlayService.SelectTransaction(db, new ScratchPlaySelectReq { id = req.rewards.scratchPlayId });
+                var play = plays.FirstOrDefault();
+                if (play != null && string.Equals(play.status, "Pending", StringComparison.OrdinalIgnoreCase))
+                {
+                    var prizeType = play.rewardType;
+                    var prizeValue = play.rewardValue;
+                    var prizeLabel = play.label;
+                    long prizeServiceId = 0;
+                    if (play.prizeId > 0)
+                    {
+                        var prizes = await scratchPrizeService.SelectTransaction(db, new ScratchPrizeSelectReq { id = play.prizeId });
+                        var prize = prizes.FirstOrDefault();
+                        if (prize != null)
+                        {
+                            if (string.IsNullOrWhiteSpace(prizeType)) prizeType = prize.prizeType;
+                            if (prizeValue <= 0) prizeValue = prize.prizeValue;
+                            if (string.IsNullOrWhiteSpace(prizeLabel)) prizeLabel = prize.label;
+                            prizeServiceId = prize.serviceId;
+                        }
+                    }
+                    if (prizeServiceId <= 0
+                        && (string.Equals(prizeType, "Free service", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(prizeType, "Free item", StringComparison.OrdinalIgnoreCase)))
+                        prizeServiceId = prizeValue;
+                    var amount = Math.Min(PrizeDiscount.Amount(prizeType, prizeValue, prizeLabel, afterMember - rewardTotal, cartLines, prizeServiceId), afterMember - rewardTotal);
+                    if (amount > 0)
+                    {
+                        res.rewardLines.Add(new InvoiceDiscountLine { label = $"Scratch · {prizeLabel}", amount = amount });
+                        rewardTotal += amount;
+                    }
+                }
+            }
             res.rewardDiscount = rewardTotal;
 
             decimal afterRewards = Math.Max(0, afterMember - rewardTotal);
@@ -546,23 +645,85 @@ namespace Krios.Services.Krios
 
         private async Task<decimal> ComputeCouponDiscount(IDb db, InvoiceQuoteReq req, decimal eligibleSubtotal)
         {
-            if (req.couponCodes == null || req.couponCodes.Count == 0 || eligibleSubtotal <= 0) return 0;
+            if (req.couponCodes == null || req.couponCodes.Count == 0 || eligibleSubtotal <= 0 || req.customerId <= 0)
+                return 0;
+
             decimal total = 0;
+            var appliedCouponIds = new List<long>();
+            var cartLines = req.lines.Select(l => new CouponCartLine
+            {
+                id = l.id,
+                kind = l.kind ?? "service",
+                category = "",
+                name = l.name ?? "",
+                price = l.price,
+                qty = l.qty,
+            }).ToList();
+
             foreach (var code in req.couponCodes.Where(c => !string.IsNullOrWhiteSpace(c)))
             {
-                var coupons = await couponService.SelectTransaction(db, new CouponSelectReq { orgId = req.orgId, search = code.Trim() });
-                var coupon = coupons.FirstOrDefault(c => string.Equals(c.code, code.Trim(), StringComparison.OrdinalIgnoreCase));
-                if (coupon == null) continue;
-                if (coupon.minBillAmount > 0 && eligibleSubtotal < coupon.minBillAmount) continue;
-                decimal amount = 0;
-                if (string.Equals(coupon.discountType, "percentage", StringComparison.OrdinalIgnoreCase))
-                    amount = Math.Round(eligibleSubtotal * (coupon.discountValue / 100m), 0);
-                else if (string.Equals(coupon.discountType, "flat", StringComparison.OrdinalIgnoreCase))
-                    amount = coupon.discountValue;
-                if (coupon.maxDiscount > 0) amount = Math.Min(amount, coupon.maxDiscount);
-                total += Math.Min(amount, eligibleSubtotal);
+                var validation = await couponService.ValidateAtPosTransaction(db, new CouponValidateAtPosReq
+                {
+                    orgId = req.orgId,
+                    locationId = req.locationId,
+                    customerId = req.customerId,
+                    code = code.Trim(),
+                    lines = cartLines,
+                    paymentMethod = req.payment ?? "",
+                    alreadyAppliedCouponIds = appliedCouponIds,
+                });
+                if (!validation.ok) continue;
+                var remaining = Math.Max(0, eligibleSubtotal - total);
+                total += Math.Min(validation.amount, remaining);
+                appliedCouponIds.Add(validation.couponId);
             }
+
             return total;
+        }
+
+        private async Task ClaimCouponCodesTransaction(IDb db, InvoiceCompleteSaleReq req, long invoiceId, long effLocation)
+        {
+            if (req.couponCodes == null || req.couponCodes.Count == 0 || req.customerId <= 0) return;
+
+            var appliedCouponIds = new List<long>();
+            var cartLines = req.lines.Select(l => new CouponCartLine
+            {
+                id = l.id,
+                kind = l.kind ?? "service",
+                category = "",
+                name = l.name ?? "",
+                price = l.price,
+                qty = l.qty,
+            }).ToList();
+
+            foreach (var code in req.couponCodes.Where(c => !string.IsNullOrWhiteSpace(c)))
+            {
+                var validation = await couponService.ValidateAtPosTransaction(db, new CouponValidateAtPosReq
+                {
+                    orgId = req.orgId,
+                    locationId = req.locationId,
+                    customerId = req.customerId,
+                    code = code.Trim(),
+                    lines = cartLines,
+                    paymentMethod = req.payment ?? "",
+                    alreadyAppliedCouponIds = appliedCouponIds,
+                });
+                if (!validation.ok) continue;
+
+                var claim = await couponService.ClaimAtPosTransaction(db, new CouponClaimAtPosReq
+                {
+                    orgId = req.orgId,
+                    couponId = validation.couponId,
+                    voucherId = validation.voucherId,
+                    customerId = req.customerId,
+                    invoiceId = invoiceId,
+                    locationId = effLocation,
+                    code = validation.code,
+                    discountAmount = validation.amount,
+                });
+                if (!claim.success) continue;
+                appliedCouponIds.Add(validation.couponId);
+            }
         }
 
         private static (decimal taxable, decimal tax, decimal total) BillTotals(
@@ -655,6 +816,10 @@ namespace Krios.Services.Krios
                 items = reader["items"]?.ToString() ?? "",
                 subtotal = ReadDecimal(reader, "subtotal"),
                 discount = ReadDecimal(reader, "discount"),
+                membershipDiscount = ReadDecimalOptional(reader, "membershipDiscount"),
+                couponDiscount = ReadDecimalOptional(reader, "couponDiscount"),
+                rewardDiscount = ReadDecimalOptional(reader, "rewardDiscount"),
+                pointsValue = ReadDecimalOptional(reader, "pointsValue"),
                 gstRate = ReadDecimal(reader, "gstRate"),
                 tax = ReadDecimal(reader, "tax"),
                 total = ReadDecimal(reader, "total"),
@@ -681,6 +846,10 @@ namespace Krios.Services.Krios
             db.AddParameter(cmd, "items", DbTypes.Types.String).Value = entity.items ?? "";
             db.AddParameter(cmd, "subtotal", DbTypes.Types.Decimal).Value = entity.subtotal;
             db.AddParameter(cmd, "discount", DbTypes.Types.Decimal).Value = entity.discount;
+            db.AddParameter(cmd, "membershipDiscount", DbTypes.Types.Decimal).Value = entity.membershipDiscount;
+            db.AddParameter(cmd, "couponDiscount", DbTypes.Types.Decimal).Value = entity.couponDiscount;
+            db.AddParameter(cmd, "rewardDiscount", DbTypes.Types.Decimal).Value = entity.rewardDiscount;
+            db.AddParameter(cmd, "pointsValue", DbTypes.Types.Decimal).Value = entity.pointsValue;
             db.AddParameter(cmd, "gstRate", DbTypes.Types.Decimal).Value = entity.gstRate;
             db.AddParameter(cmd, "tax", DbTypes.Types.Decimal).Value = entity.tax;
             db.AddParameter(cmd, "total", DbTypes.Types.Decimal).Value = entity.total;
@@ -692,12 +861,67 @@ namespace Krios.Services.Krios
             db.AddParameter(cmd, "updatedon", DbTypes.Types.Date).Value = entity.updatedon ?? DateTime.UtcNow.Date;
             db.AddParameter(cmd, "customerId", DbTypes.Types.Long).Value = entity.customerId;
             db.AddParameter(cmd, "membershipId", DbTypes.Types.Long).Value = entity.membershipId;
+            db.AddParameter(cmd, "clientRequestId", DbTypes.Types.String).Value = entity.clientRequestId ?? "";
+        }
+
+        private async Task<Invoice?> FindByClientRequestIdTransaction(IDb db, long orgId, string clientRequestId)
+        {
+            await EnsureInvoiceClientRequestColumn(db);
+            const string query = @"
+                SELECT id, ""orgId"", ""locationId"", customer, outlet, date, items, subtotal, discount,
+                       ""membershipDiscount"", ""couponDiscount"", ""rewardDiscount"", ""pointsValue"",
+                       ""gstRate"", tax, total, payment, status, createdby, createdon, updatedby, updatedon, ""customerId"", ""membershipId""
+                FROM invoices
+                WHERE ""orgId"" = @orgId AND ""clientRequestId"" = @clientRequestId
+                LIMIT 1";
+            var cmd = db.GetCommand(query);
+            db.AddParameter(cmd, "orgId", DbTypes.Types.Long).Value = orgId;
+            db.AddParameter(cmd, "clientRequestId", DbTypes.Types.String).Value = clientRequestId;
+            using var reader = await db.Execute(cmd);
+            if (!await reader.ReadAsync()) return null;
+            return Map(reader);
+        }
+
+        private static async Task EnsureInvoiceClientRequestColumn(IDb db)
+        {
+            if (invoiceClientRequestColumnReady) return;
+            await db.ExecuteNonQuery(db.GetCommand(
+                @"ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ""clientRequestId"" text;"));
+            invoiceClientRequestColumnReady = true;
+        }
+
+        private static async Task EnsureInvoiceDiscountColumns(IDb db)
+        {
+            if (invoiceDiscountColumnsReady) return;
+            await db.ExecuteNonQuery(db.GetCommand(
+                @"ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ""membershipDiscount"" numeric DEFAULT 0;"));
+            await db.ExecuteNonQuery(db.GetCommand(
+                @"ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ""couponDiscount"" numeric DEFAULT 0;"));
+            await db.ExecuteNonQuery(db.GetCommand(
+                @"ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ""rewardDiscount"" numeric DEFAULT 0;"));
+            await db.ExecuteNonQuery(db.GetCommand(
+                @"ALTER TABLE invoices ADD COLUMN IF NOT EXISTS ""pointsValue"" numeric DEFAULT 0;"));
+            invoiceDiscountColumnsReady = true;
         }
 
         private static long ReadLong(DbDataReader reader, string column)
         {
             var value = reader[column];
             return value == DBNull.Value ? 0 : Convert.ToInt64(value);
+        }
+
+        private static decimal ReadDecimalOptional(DbDataReader reader, string column)
+        {
+            try
+            {
+                var ord = reader.GetOrdinal(column);
+                var value = reader.GetValue(ord);
+                return value == DBNull.Value ? 0 : Convert.ToDecimal(value);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return 0;
+            }
         }
 
         private static decimal ReadDecimal(DbDataReader reader, string column)

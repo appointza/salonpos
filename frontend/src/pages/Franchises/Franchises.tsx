@@ -3,7 +3,7 @@ import { CrudPage, type ModuleDef } from "@/components/CrudPage";
 import { useCollection } from "@/store";
 import { useTenant } from "@/tenant";
 
-const title = "Outlets — Luxe Salon CRM";
+const title = "Outlets";
 const description = "Manage outlets with address, ownership, GSTIN and royalty terms.";
 
 const today = () => new Date().toISOString().slice(0, 10);

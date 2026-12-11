@@ -116,21 +116,29 @@ const CustomerRow = memo(function CustomerRow({
       <TableCell>{row.outlet || "—"}</TableCell>
       <TableCell>{dateInput(row.lastVisit) || "—"}</TableCell>
       <TableCell className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
-        <Button variant="ghost" size="icon" aria-label={`View ${String(row.id)}`} asChild>
-          <Link to="/customers/$customerId" params={{ customerId: String(row.id) }}>
-            <Eye className="size-4" />
-          </Link>
-        </Button>
-        {allowEdit ? (
-          <>
-            <Button variant="ghost" size="icon" aria-label={`Edit ${String(row.id)}`} onClick={() => onEdit(row)}>
-              <Pencil className="size-4" />
-            </Button>
-            <Button variant="ghost" size="icon" aria-label={`Delete ${String(row.id)}`} onClick={() => onDelete(String(row.id))}>
-              <Trash2 className="size-4" />
-            </Button>
-          </>
-        ) : null}
+        <div className="inline-flex items-center justify-end gap-0.5">
+          <Button variant="ghost" size="icon" className="size-9" aria-label={`View ${String(row.id)}`} asChild>
+            <Link to="/customers/$customerId" params={{ customerId: String(row.id) }}>
+              <Eye className="size-5" />
+            </Link>
+          </Button>
+          {allowEdit ? (
+            <>
+              <Button variant="ghost" size="icon" className="size-9" aria-label={`Edit ${String(row.id)}`} onClick={() => onEdit(row)}>
+                <Pencil className="size-5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-1 size-9 border-l border-border pl-1 text-destructive hover:text-destructive"
+                aria-label={`Delete ${String(row.id)}`}
+                onClick={() => onDelete(String(row.id))}
+              >
+                <Trash2 className="size-5" />
+              </Button>
+            </>
+          ) : null}
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -186,19 +194,25 @@ const CustomerCard = memo(function CustomerCard({
           <dd>{dateInput(row.lastVisit) || "—"}</dd>
         </div>
       </dl>
-      <div className="mt-3 flex justify-end" onClick={(e) => e.stopPropagation()}>
-        <Button variant="ghost" size="icon" aria-label={`View ${String(row.id)}`} asChild>
+      <div className="mt-3 flex justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+        <Button variant="ghost" size="icon" className="size-9" aria-label={`View ${String(row.id)}`} asChild>
           <Link to="/customers/$customerId" params={{ customerId: String(row.id) }}>
-            <Eye className="size-4" />
+            <Eye className="size-5" />
           </Link>
         </Button>
         {allowEdit ? (
           <>
-            <Button variant="ghost" size="icon" aria-label={`Edit ${String(row.id)}`} onClick={() => onEdit(row)}>
-              <Pencil className="size-4" />
+            <Button variant="ghost" size="icon" className="size-9" aria-label={`Edit ${String(row.id)}`} onClick={() => onEdit(row)}>
+              <Pencil className="size-5" />
             </Button>
-            <Button variant="ghost" size="icon" aria-label={`Delete ${String(row.id)}`} onClick={() => onDelete(String(row.id))}>
-              <Trash2 className="size-4" />
+            <Button
+              variant="ghost"
+              size="icon"
+              className="ml-1 size-9 border-l border-border pl-1 text-destructive hover:text-destructive"
+              aria-label={`Delete ${String(row.id)}`}
+              onClick={() => onDelete(String(row.id))}
+            >
+              <Trash2 className="size-5" />
             </Button>
           </>
         ) : null}
@@ -241,6 +255,23 @@ function CustomersListPage() {
   const [editing, setEditing] = useState<CustomerRes | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const clearCustomerFieldError = useCallback((key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+  }, []);
+
+  const closeCustomerDialog = useCallback(() => {
+    setEditing(null);
+    setFieldErrors({});
+    setFormError(null);
+  }, []);
 
   const oid = Number(orgId) || 0;
 
@@ -327,16 +358,33 @@ function CustomersListPage() {
     );
   }, [uniqueRows, debouncedQuery]);
 
+  const activeEnrollmentByCustomer = useMemo(() => {
+    const map = new Map<string, MembershipRes>();
+    for (const m of memberships) {
+      if (Number(m.orgId) !== oid) continue;
+      const status = String(m.status ?? "Active").trim().toLowerCase();
+      if (status && status !== "active") continue;
+      const cid = String(m.customerId ?? "");
+      if (!cid) continue;
+      map.set(cid, m);
+    }
+    return map;
+  }, [memberships, oid]);
+
   const enhancedRows = useMemo<ListRow[]>(() => {
     return filtered.map((row) => {
-      const mem = membershipMap.get(String(row.membershipId ?? ""));
-      const plan = mem ? (planMap.get(String(mem.planId ?? "")) ?? planMap.get(String(mem.plan ?? ""))) : undefined;
+      const enrolled =
+        activeEnrollmentByCustomer.get(String(row.id)) ??
+        (row.membershipId ? membershipMap.get(String(row.membershipId ?? "")) : undefined);
+      const plan = enrolled
+        ? (planMap.get(String(enrolled.planId ?? "")) ?? planMap.get(String(enrolled.plan ?? "")))
+        : undefined;
       return {
         ...row,
-        membershipLabel: plan ? plan.name : mem ? String(mem.plan || mem.id) : "—",
+        membershipLabel: plan ? plan.name : enrolled ? String(enrolled.plan || enrolled.id) : "—",
       };
     });
-  }, [filtered, membershipMap, planMap]);
+  }, [filtered, membershipMap, planMap, activeEnrollmentByCustomer]);
 
   const totalPages = Math.max(1, Math.ceil(enhancedRows.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages - 1);
@@ -368,6 +416,8 @@ function CustomersListPage() {
 
   const onEdit = useCallback((row: CustomerRes) => {
     setIsNew(false);
+    setFieldErrors({});
+    setFormError(null);
     setEditing({ ...row });
   }, []);
 
@@ -377,32 +427,32 @@ function CustomersListPage() {
 
   const saveCustomer = async () => {
     if (!editing) return;
-    if (!editing.name.trim()) {
-      toast.error("Enter a name");
-      return;
-    }
-    if (!isValidPhone(editing.phone)) {
-      toast.error("Enter a valid 10-digit phone number");
-      return;
-    }
+    const nextFieldErrors: Record<string, string> = {};
+    let nextFormError: string | null = null;
+    if (!editing.name.trim()) nextFieldErrors.name = "Enter a name.";
+    if (!isValidPhone(editing.phone)) nextFieldErrors.phone = "Enter a valid 10-digit phone number.";
+    const email = String(editing.email ?? "").trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) nextFieldErrors.email = "Enter a valid email address.";
     const outletName = (editing.outlet || defaultOutlet?.name || "").trim();
-    if (!outletName) {
-      toast.error("Select an outlet first");
-      return;
-    }
+    if (!outletName) nextFieldErrors.outlet = "Select an outlet first.";
     const payload = applyOutlet({ ...editing, orgId: oid, membershipId: Number(editing.membershipId) || 0 }, outletName);
-    if (!Number(payload.locationId)) {
-      toast.error("Outlet has no location — check Outlets page");
-      return;
+    if (outletName && !Number(payload.locationId)) {
+      nextFieldErrors.outlet = "Outlet has no location — check Outlets page.";
     }
-    if (isNew && payload.phone.trim()) {
+    if (isNew && payload.phone.trim() && isValidPhone(editing.phone)) {
       const digits = phoneDigits(payload.phone);
       const existing = customers.find((c) => Number(c.orgId) === oid && phoneDigits(c.phone) === digits && digits.length >= 10);
       if (existing) {
-        toast.error("This phone already has a customer. Bill the service on that profile.");
-        return;
+        nextFormError = "This phone already has a customer. Bill the service on that profile.";
       }
     }
+    if (nextFormError || Object.keys(nextFieldErrors).length) {
+      setFieldErrors(nextFieldErrors);
+      setFormError(nextFormError);
+      return;
+    }
+    setFieldErrors({});
+    setFormError(null);
     try {
       setIsLoading(true);
       await customerService.save({
@@ -414,7 +464,7 @@ function CustomersListPage() {
         updatedon: apiDate(payload.updatedon),
       } as CustomerRes);
       toast.success(isNew ? "Customer created" : "Customer updated");
-      setEditing(null);
+      closeCustomerDialog();
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
@@ -473,6 +523,8 @@ function CustomersListPage() {
             size="sm"
             onClick={() => {
               setIsNew(true);
+              setFieldErrors({});
+              setFormError(null);
               setEditing(
                 emptyCustomer(oid, defaultOutlet?.locationId ?? 0, defaultOutlet?.name ?? ""),
               );
@@ -515,7 +567,7 @@ function CustomersListPage() {
                   <TableHead>Membership</TableHead>
                   <TableHead>Outlet</TableHead>
                   <TableHead>Last visit</TableHead>
-                  <TableHead className="w-28 text-right">Actions</TableHead>
+                  <TableHead className="w-44 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -549,7 +601,7 @@ function CustomersListPage() {
         ) : null}
       </div>
 
-      <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
+      <Dialog open={!!editing} onOpenChange={(open) => !open && closeCustomerDialog()}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{isNew ? "Create customer" : "Edit customer"}</DialogTitle>
@@ -563,7 +615,20 @@ function CustomersListPage() {
               </div>
               <div>
                 <Label className="mb-1.5">Full name</Label>
-                <Input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+                <Input
+                  aria-invalid={Boolean(fieldErrors.name)}
+                  className={fieldErrors.name ? "border-destructive" : undefined}
+                  value={editing.name}
+                  onChange={(e) => {
+                    clearCustomerFieldError("name");
+                    setEditing({ ...editing, name: e.target.value });
+                  }}
+                />
+                {fieldErrors.name ? (
+                  <p className="mt-1 text-xs text-destructive" role="alert">
+                    {fieldErrors.name}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label className="mb-1.5" htmlFor="customer-phone">
@@ -573,9 +638,19 @@ function CustomersListPage() {
                   id="customer-phone"
                   required
                   inputMode="tel"
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  className={fieldErrors.phone ? "border-destructive" : undefined}
                   value={editing.phone}
-                  onChange={(e) => setEditing({ ...editing, phone: e.target.value })}
+                  onChange={(e) => {
+                    clearCustomerFieldError("phone");
+                    setEditing({ ...editing, phone: e.target.value });
+                  }}
                 />
+                {fieldErrors.phone ? (
+                  <p className="mt-1 text-xs text-destructive" role="alert">
+                    {fieldErrors.phone}
+                  </p>
+                ) : null}
                 <label className="mt-2 flex items-center gap-2 text-sm">
                   <Checkbox
                     checked={isWhatsappNumber(editing.isWhatsapp)}
@@ -588,7 +663,20 @@ function CustomersListPage() {
               </div>
               <div>
                 <Label className="mb-1.5">Email</Label>
-                <Input value={editing.email} onChange={(e) => setEditing({ ...editing, email: e.target.value })} />
+                <Input
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  className={fieldErrors.email ? "border-destructive" : undefined}
+                  value={editing.email}
+                  onChange={(e) => {
+                    clearCustomerFieldError("email");
+                    setEditing({ ...editing, email: e.target.value });
+                  }}
+                />
+                {fieldErrors.email ? (
+                  <p className="mt-1 text-xs text-destructive" role="alert">
+                    {fieldErrors.email}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label className="mb-1.5">Gender</Label>
@@ -650,8 +738,17 @@ function CustomersListPage() {
                     }
                   />
                 ) : outlets.length > 0 ? (
-                  <Select value={editing.outlet} onValueChange={(v) => setEditing(applyOutlet(editing, v))}>
-                    <SelectTrigger className="w-full">
+                  <Select
+                    value={editing.outlet}
+                    onValueChange={(v) => {
+                      clearCustomerFieldError("outlet");
+                      setEditing(applyOutlet(editing, v));
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-invalid={Boolean(fieldErrors.outlet)}
+                      className={`w-full${fieldErrors.outlet ? " border-destructive" : ""}`}
+                    >
                       <SelectValue placeholder="Select outlet…" />
                     </SelectTrigger>
                     <SelectContent>
@@ -665,6 +762,11 @@ function CustomersListPage() {
                 ) : (
                   <Input readOnly className="bg-muted" value="No outlets — add one under Outlets first" />
                 )}
+                {fieldErrors.outlet ? (
+                  <p className="mt-1 text-xs text-destructive" role="alert">
+                    {fieldErrors.outlet}
+                  </p>
+                ) : null}
               </div>
               <div>
                 <Label className="mb-1.5">Last visit</Label>
@@ -711,13 +813,20 @@ function CustomersListPage() {
               </div>
             </div>
           ) : null}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              Cancel
-            </Button>
-            <Button disabled={isLoading} onClick={() => void saveCustomer()}>
-              {isNew ? "Create customer" : "Save changes"}
-            </Button>
+          <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+            {formError ? (
+              <p className="w-full text-left text-sm text-destructive" role="alert">
+                {formError}
+              </p>
+            ) : null}
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={closeCustomerDialog}>
+                Cancel
+              </Button>
+              <Button disabled={isLoading} onClick={() => void saveCustomer()}>
+                {isNew ? "Create customer" : "Save changes"}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>

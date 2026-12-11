@@ -5,7 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/hooks/useAuth";
 import { useTenant } from "@/tenant";
 
-export function OrgLocationSwitcher({ compact = false }: { compact?: boolean }) {
+export function OrgLocationSwitcher({ compact = false, dense = false }: { compact?: boolean; dense?: boolean }) {
   const { user } = useAuth();
   const { tenants, org, location, locationId, setOrgId, setLocationId, scopeLabel } = useTenant();
   const lockOrg = Boolean(user && user.role !== "SUPER_ADMIN" && String(user.orgId));
@@ -20,7 +20,7 @@ export function OrgLocationSwitcher({ compact = false }: { compact?: boolean }) 
             readOnly
             value={org.name}
             aria-label="Organisation (assigned)"
-            className="h-9 bg-muted pl-9"
+            className={dense ? "h-8 bg-muted pl-9 text-xs" : "h-9 bg-muted pl-9"}
             title="Organisation is assigned by admin"
           />
         </div>
@@ -33,7 +33,14 @@ export function OrgLocationSwitcher({ compact = false }: { compact?: boolean }) 
             toast.success(`Switched to ${next?.name ?? "organisation"}`, { description: "Showing all locations" });
           }}
         >
-          <SelectTrigger className="h-9 w-full min-w-0 max-w-full bg-card sm:w-auto sm:min-w-[11rem]" aria-label="Select organisation">
+          <SelectTrigger
+            className={
+              dense
+                ? "h-8 w-full min-w-0 max-w-[9.5rem] bg-card text-xs sm:max-w-none sm:min-w-[10rem]"
+                : "h-9 w-full min-w-0 max-w-full bg-card sm:w-auto sm:min-w-[11rem]"
+            }
+            aria-label="Select organisation"
+          >
             <Building2 className="size-4 text-muted-foreground" />
             <SelectValue />
           </SelectTrigger>
@@ -54,7 +61,7 @@ export function OrgLocationSwitcher({ compact = false }: { compact?: boolean }) 
             readOnly
             value={location?.name ?? scopeLabel}
             aria-label="Location (assigned)"
-            className="h-9 bg-muted pl-9"
+            className={dense ? "h-8 bg-muted pl-9 text-xs" : "h-9 bg-muted pl-9"}
             title="Location is assigned by admin"
           />
         </div>
@@ -69,7 +76,14 @@ export function OrgLocationSwitcher({ compact = false }: { compact?: boolean }) 
             });
           }}
         >
-          <SelectTrigger className="h-9 w-full min-w-0 max-w-full bg-card sm:w-auto sm:min-w-[11rem]" aria-label="Select location">
+          <SelectTrigger
+            className={
+              dense
+                ? "h-8 w-full min-w-0 max-w-[9.5rem] bg-card text-xs sm:max-w-none sm:min-w-[10rem]"
+                : "h-9 w-full min-w-0 max-w-full bg-card sm:w-auto sm:min-w-[11rem]"
+            }
+            aria-label="Select location"
+          >
             <MapPin className="size-4 text-muted-foreground" />
             <SelectValue />
           </SelectTrigger>

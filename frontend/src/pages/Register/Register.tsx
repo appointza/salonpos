@@ -37,7 +37,7 @@ import { BrandLockup } from "@/components/BrandLockup";
 import { ORG_LOGO_MAX_BYTES, readOrgLogoFile } from "@/pages/Settings/org-logo";
 import { cleanEmail, cleanOtp, cleanPassword, isValidEmail, stripSpaces } from "@/utils/credentials";
 
-const title = "Create an account — Luxe Salon CRM";
+const title = "Create an account";
 const description =
   "Sign up as a customer to book nearby salons, or register your business and complete the guided onboarding wizard.";
 
@@ -394,11 +394,15 @@ export function RegisterPage() {
     setSaving(true);
     try {
       const identified = await authService.identify({ identifier: phone });
-      if (identified.accountType === "organization") {
+      if (!identified) {
+        toast.error("Could not verify account details");
+        return;
+      }
+      if (identified?.accountType === "organization") {
         toast.error("This mobile belongs to a salon workspace. Sign in from the login page.");
         return;
       }
-      if (identified.accountType === "customer" && identified.hasPassword) {
+      if (identified?.accountType === "customer" && identified.hasPassword) {
         toast.error("An account already exists for this mobile. Sign in instead.");
         return;
       }

@@ -114,29 +114,15 @@ export function rewardCustomerIds(db: Db, customer: Row) {
   return ids;
 }
 
-function uniquePending(rows: Row[]) {
-  const seen = new Set<string>();
-  return rows.filter((row) => {
-    const key = [
-      String(row["label"] ?? ""),
-      String(row["rewardType"] ?? ""),
-      String(row["createdAt"] ?? row["issuedAt"] ?? "").slice(0, 10),
-    ].join("|");
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 export function getCustomerRewardOptions(db: Db, customerId: EntityId, alsoIds?: Iterable<string>) {
   const ids = new Set([String(customerId), ...(alsoIds ?? [])]);
   const owned = (row: Row) => ids.has(String(row["customerId"] ?? ""));
   const live = (row: Row) => isRewardWithinValidity(db, row);
-  const wheelSpins = uniquePending(
-    (db[WHEEL_SPINS] ?? []).filter((s) => owned(s) && String(s["status"]) === "Pending" && live(s)),
+  const wheelSpins = (db[WHEEL_SPINS] ?? []).filter(
+    (s) => owned(s) && String(s["status"]) === "Pending" && live(s),
   );
-  const scratchPlays = uniquePending(
-    (db[SCRATCH_PLAYS] ?? []).filter((s) => owned(s) && String(s["status"]) === "Pending" && live(s)),
+  const scratchPlays = (db[SCRATCH_PLAYS] ?? []).filter(
+    (s) => owned(s) && String(s["status"]) === "Pending" && live(s),
   );
   const offers = (db["qrOfferRedemptions"] ?? []).filter((r) => {
     if (!owned(r) || String(r["status"]) !== "Issued" || !live(r)) return false;

@@ -9,6 +9,10 @@ namespace Krios
             services.AddSingleton<IQueryBuilderProvider, QueryBuilderProvider>();
             services.AddTransient<CustomCryptography>();
             services.AddSingleton<OtpMailer>();
+            services.AddSingleton<JwtTokenService>();
+            services.AddSingleton<LoginRateLimiter>();
+            services.AddScoped<TenantScope>();
+            services.AddScoped<Krios.Services.Krios.PublicSalonService>();
 
             services.AddScoped<Krios.Services.Krios.AssetService>();
             services.AddScoped<Krios.Services.Krios.OrganizationService>();

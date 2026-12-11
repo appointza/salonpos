@@ -1,17 +1,9 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Page } from "@/pages/Invoices/Invoices";
+import { Outlet, createFileRoute } from "@tanstack/react-router";
 
-const title = "Invoices — Luxe Salon CRM";
-const description = "Review GST invoices, payments and refunds.";
+function InvoicesLayout() {
+  return <Outlet />;
+}
 
 export const Route = createFileRoute("/_app/invoices")({
-  head: () => ({
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-    ],
-  }),
-  component: Page,
+  component: InvoicesLayout,
 });

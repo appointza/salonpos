@@ -35,11 +35,12 @@ namespace Krios.Middlewares
                         await response.WriteAsync(error.ToString());
                         break;
                     default:
-                        //// unhandled error
-                        //response.StatusCode = (int)HttpStatusCode.InternalServerError;
-                        //await response.WriteAsync(JsonSerializer.Serialize(new { message = error?.Message }));
-                        _logger.LogError("[ UNHANDLED EXCEPTION ] {1}", error.ToString());
-                        throw error;
+                        _logger.LogError(error, "[ UNHANDLED EXCEPTION ]");
+                        response.StatusCode = (int)HttpStatusCode.InternalServerError;
+                        await response.WriteAsync(JsonSerializer.Serialize(new
+                        {
+                            message = "Something went wrong. Please try again later."
+                        }));
                         break;
                 }
             }

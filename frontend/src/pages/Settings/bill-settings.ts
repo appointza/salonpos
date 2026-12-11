@@ -50,6 +50,24 @@ export type BillPreviewLine = {
   amount: number;
 };
 
+/** POS catalog prices are before GST; tax is added on top. */
+export function gstExclusive(amountBeforeTax: number, gstRate: number) {
+  const rate = Number(gstRate) || 0;
+  const taxable = Math.max(0, Number(amountBeforeTax) || 0);
+  const tax = rate <= 0 ? 0 : (taxable * rate) / 100;
+  const halfRate = rate / 2;
+  const halfTax = tax / 2;
+  return {
+    taxable,
+    tax,
+    total: taxable + tax,
+    cgstRate: halfRate,
+    sgstRate: halfRate,
+    cgst: halfTax,
+    sgst: halfTax,
+  };
+}
+
 export function gstInclusive(amount: number, gstRate: number) {
   const rate = Number(gstRate) || 0;
   const total = Math.max(0, Number(amount) || 0);
@@ -152,7 +170,8 @@ export function itemGstRate(item: Row | undefined | null, fallback = 18): number
   const raw = item["gstRate"];
   if (raw == null || raw === "") return fallback;
   const n = Number(raw);
-  return Number.isFinite(n) ? n : fallback;
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return n;
 }
 
 export function normalizeBillSettings(next: Partial<BillSettings> | null | undefined): BillSettings {

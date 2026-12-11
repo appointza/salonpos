@@ -121,6 +121,7 @@ if eligible >= minSpend:
 
 ### Appointments (`/appointments`)
 - Outlet-scoped booking: customer, service, staff, date/time at selected outlet.
+- Create form **Customer** dropdown: load `customers` collection; options = `customersForOutlet(orgId, header outlet)` — all org customers when header is **All outlets**, else match `locationId` on the customer row.
 
 ### POS (`/pos`)
 - Customer search at **current outlet** only.
@@ -145,7 +146,7 @@ if eligible >= minSpend:
 | Type | Rule |
 |------|------|
 | Numeric IDs | Empty string → `0` (`locationId`, `membershipId`, …) |
-| Dates | Empty string → `null` (`lastVisit`, `birthday`, …) |
+| Dates | Empty string → `null` (`lastVisit`, `birthday`, `anniversary`, …). Backend must bind SQL `NULL`, not “today”, on partial customer updates (e.g. generating `referralCode` on profile open). |
 | Audit | `createdby` / `updatedby` always strings |
 | New records | `id: 0` for insert; prefixed IDs like `C-1234` treated as new |
 
@@ -209,10 +210,19 @@ Request shape: `{ item: { ...entity } }`
 ## 9. Rewards, coupons, and claim
 
 ### Prize label
-On `/scratch-card` and `/prize-wheel`, **Prize label** is the guest-facing name (from reference values). **Prize type** and **Value** are what POS applies. **Reward tier** tags the prize so Settings can decide which game draws it.
+On `/scratch-card` and `/prize-wheel`, **Prize label** is the guest-facing name (from reference values). **Prize type** and **Value** are what POS applies. **Reward tier** tags the prize so Settings can decide which game draws it. If **Reward tier** is blank, treat the prize as **Bronze** for eligibility (never default to Silver).
 
 ### Reward tiers (`/settings`)
-For each tier (Bronze, Silver, Gold, Platinum) the salon chooses **Scratch card**, **Prize wheel**, or **Both**, plus how many prizes of that tier sit on each game. Walk-in (`/{slug}/walk-in`) and public booking (`/{slug}`) show only the game for that customer's tier.
+For each tier (Bronze, Silver, Gold, Platinum) the salon chooses **Scratch card**, **Prize wheel**, or **Both**, plus how many prizes of that tier sit on each game.
+
+**Per-tier game (authoritative):** Walk-in (`/{slug}/walk-in`) and public booking (`/{slug}`) show **only** the game configured for the guest's **current loyalty tier** (`customers.tier`). A Bronze guest with scratch-only settings must not see the wheel; spin/scratch UIs only offer prizes whose **Reward tier** rank is **≤** the guest's tier.
+
+**Global guest toggles (master switch only):** Org fields `publicBookingShowPrizeWheel` / `publicBookingShowScratchCard` and the “Customer uses: Spin wheel / Scratch card” UI mean “this salon offers guest games at all.” They do **not** override per-tier rules. If both globals are off, no guest game is shown. If globals are on, **tier settings** pick scratch vs wheel (or both when tier allows).
+
+**Guest writes (no staff JWT):** Wheel spins, scratch plays, and walk-in feedback from public slug flows use `POST /api/public/{slug}/record-wheel-spin`, `record-scratch-play`, and `submit-feedback`. Spins are stored **Pending** (except bonus points / no prize). Staff paths still use authenticated `WheelSpin/Save`, etc.
+
+### Tier upgrades (loyalty tier, not prize tier)
+Default visit/spend thresholds live in org reward JSON (`rewardCustomerTier` weights blob → optional `thresholds`: min visits + min lifetime spend per tier). After a **paid** `CompleteSale`, `customers.tier` is set to the **highest** tier whose thresholds the customer meets (Bronze → Silver → Gold → Platinum). Empty thresholds use product defaults in `reward-distribution.ts`.
 
 ### Claim
 - Bonus points are added immediately.
@@ -220,13 +230,29 @@ For each tier (Bronze, Silver, Gold, Platinum) the salon chooses **Scratch card*
 - Next visit: POS shows **Claim reward on this bill**. Completing the sale marks the prize Redeemed.
 - Admin sees the same pending and redeemed prizes on `/coupons` (issued tab) and on the customer profile.
 
+### Coupons at POS (§3 taxable base)
+- **Validate:** `POST /api/Coupon/ValidateAtPos` resolves **pool voucher codes** (e.g. `QAT0001`) and master scheme codes.
+- **Quote / CompleteSale:** `Invoice/Quote` and `Invoice/CompleteSale` must apply the **same** validation so `couponDiscount` reduces taxable amount before earn points. Pool codes mark the **voucher** `Redeemed` on complete (not toast-only).
+- Frontend may preview coupons locally when vouchers are loaded; **server quote wins** on checkout.
+
 ### Coupon save
 `POST /api/Coupon/Save` writes integer columns as integers and blank happy-hour times as SQL NULL. A blank time string is not a valid `TIME` value.
+
+### GST on POS lines (§3)
+- Each bill line carries `gstRate` sent to `Invoice/Quote`.
+- **Per service/product:** use `services.gstRate` / inventory rate when **> 0**.
+- **Otherwise:** use org **bill settings** `defaultGstRate` from Settings (`/settings` bill tab). **0% on the item is not “no GST”** — it means “fall back to salon default” unless the salon intentionally set 0% default.
 
 ## 10. Changelog (logic)
 
 | Date | Change |
 |------|--------|
+| 2026-12-05 | Public bootstrap: public DTOs only (no audit/email); locations include `orgId`+`status`; walk-in lookup is profile-only + phone index; admin membership create posts sale invoice; POS quote shows Recalculating until server quote returns |
+| 2026-12-05 | API: unhandled errors return generic JSON 500 (details logged server-side only). Org/invoice services auto-`ADD COLUMN IF NOT EXISTS` for `walkInRewardMode` and invoice discount breakdown columns |
+| 2026-12-05 | P0–P3 remediation: public book API + transactional booking; guest game `walkInRewardMode` Off/Scratch/Wheel/Both; membership benefits on Invoice Quote/CompleteSale; invoice discount columns; quote sequence id; voucher dedupe; public bootstrap DTO; walk-in minimal response; split pay; invoice detail; reports discount fallback |
+| 2026-12-05 | **Reports:** invoice revenue = `invoice.total` (post-discount). Stylist revenue tile = sum of commission `baseAmount` (pre-discount line gross). Commission ledger matches insert at line price × qty |
+| 2026-12-05 | **Guest games:** per-tier channel is authoritative; global mode only enables scratch/wheel channels |
+| 2026-12-05 | Document GST fallback, tier thresholds, global vs per-tier guest games; server coupon pool on Quote/CompleteSale; customer optional dates NULL; public guest reward APIs |
 | 2026-09-23 | Reward tiers choose scratch vs wheel per tier; pending prizes claimed on the next POS bill |
 | 2026-09-23 | Coupon save binds integer and time columns to their PostgreSQL types |
 | 2026-09-23 | Stock logic moved to backend: Remaining, CheckAvailability, Adjust, CompleteSale issues movements |

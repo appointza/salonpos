@@ -1,8 +1,9 @@
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useSearch } from "@tanstack/react-router";
 import { publicSlug, useTenant } from "@/tenant";
 
 export function Page() {
   const { org, loading } = useTenant();
+  const { loc } = useSearch({ from: "/book" });
   const slug = publicSlug(org);
 
   if (loading) {
@@ -21,5 +22,12 @@ export function Page() {
     );
   }
 
-  return <Navigate to="/$orgSlug" params={{ orgSlug: slug }} replace />;
+  return (
+    <Navigate
+      to="/$orgSlug"
+      params={{ orgSlug: slug }}
+      search={loc ? { loc } : {}}
+      replace
+    />
+  );
 }

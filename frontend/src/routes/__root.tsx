@@ -7,7 +7,6 @@ import {
   HeadContent,
 } from "@tanstack/react-router";
 
-import { DataProvider } from "@/store";
 import { AuthProvider } from "@/context/AuthContext";
 import { LanguageProvider } from "@/i18n/LanguageContext";
 import { TenantProvider } from "@/tenant";
@@ -100,12 +99,10 @@ function RootComponent() {
       <AuthProvider>
         <LanguageProvider>
           <TenantProvider>
-            <DataProvider>
-              <ListViewProvider>
-                <Outlet />
-                <Toaster richColors position="top-right" />
-              </ListViewProvider>
-            </DataProvider>
+            <ListViewProvider>
+              <Outlet />
+              <Toaster richColors position="top-right" />
+            </ListViewProvider>
           </TenantProvider>
         </LanguageProvider>
       </AuthProvider>

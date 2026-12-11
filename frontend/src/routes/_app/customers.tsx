@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CustomersLayout } from "@/pages/Customers/Customers";
 
-const title = "Customers — Luxe Salon CRM";
+const title = "Customers — Kriosapp";
 const description = "Manage salon customer profiles, households, loyalty tiers and wallet balances.";
 
 export const Route = createFileRoute("/_app/customers")({

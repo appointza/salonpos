@@ -60,11 +60,75 @@ namespace Krios.Services.Krios
             var command = qb.GetCommand(db);
 
             var result = new List<Coupon>();
-            using DbDataReader reader = await db.Execute(command);
-            while (await reader.ReadAsync())
-                result.Add(Map(reader));
+            using (var reader = await db.Execute(command))
+            {
+                while (await reader.ReadAsync())
+                    result.Add(Map(reader));
+            }
+
+            if (req.orgId > 0 && result.Count > 0)
+            {
+                try
+                {
+                    var vouchers = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = req.orgId });
+                    foreach (var coupon in result)
+                        ApplyPoolStats(coupon, vouchers.Where(v => v.couponId == coupon.id));
+                }
+                catch
+                {
+                    foreach (var coupon in result)
+                    {
+                        coupon.poolTotal = 0;
+                        coupon.poolAvailable = 0;
+                    }
+                }
+            }
 
             return result;
+        }
+
+        private static void ApplyPoolStats(Coupon coupon, IEnumerable<Voucher> vouchers)
+        {
+            var rows = vouchers.ToList();
+            var expected = (long)Math.Max(0, Math.Floor(coupon.couponQuantity));
+            long used = 0;
+            long available = 0;
+            long issued = 0;
+            long expired = 0;
+            long cancelled = 0;
+
+            foreach (var v in rows)
+            {
+                var status = ResolvePoolStatus(v, coupon);
+                if (status == "Used") used += 1;
+                else if (status == "Available") available += 1;
+                else if (status == "Issued") issued += 1;
+                else if (status == "Expired") expired += 1;
+                else if (status == "Cancelled") cancelled += 1;
+            }
+
+            coupon.poolUsed = used;
+            coupon.poolAvailable = available;
+            coupon.poolExpired = expired;
+            coupon.poolCancelled = cancelled;
+            var summed = used + available + issued + expired + cancelled;
+            coupon.poolTotal = Math.Max(expected, summed);
+        }
+
+        private static string ResolvePoolStatus(Voucher v, Coupon coupon)
+        {
+            if (string.Equals(v.status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                return "Cancelled";
+            var billed = v.billId > 0 || v.invoiceId > 0
+                || string.Equals(v.status, "Redeemed", StringComparison.OrdinalIgnoreCase);
+            if (billed) return "Used";
+            if (coupon.validityEnd.HasValue
+                && coupon.validityEnd.Value.Date < DateTime.UtcNow.Date
+                && string.Equals(v.poolGenerated, "Yes", StringComparison.OrdinalIgnoreCase))
+                return "Expired";
+            if (v.customerId > 0) return "Issued";
+            if (!string.IsNullOrWhiteSpace(v.issueTo) && v.issueTo != "0") return "Issued";
+            return "Available";
         }
 
         public async Task<Coupon> Insert(Coupon entity)
@@ -75,8 +139,21 @@ namespace Krios.Services.Krios
             return entity;
         }
 
+        private static void ValidateCouponSchemeDates(Coupon entity)
+        {
+            if (entity.validityStart.HasValue && entity.validityEnd.HasValue
+                && entity.validityEnd.Value.Date < entity.validityStart.Value.Date)
+                throw new AppException(AppException.ErrorCodes.BadRequest, "Coupon end date must be on or after the start date.");
+
+            if (entity.validityEnd.HasValue
+                && entity.validityEnd.Value.Date < DateTime.UtcNow.Date
+                && !string.Equals(entity.status, "Inactive", StringComparison.OrdinalIgnoreCase))
+                throw new AppException(AppException.ErrorCodes.BadRequest, "Coupon end date is in the past — set a future end date or mark the scheme Inactive.");
+        }
+
         public async Task InsertTransaction(IDb db, Coupon entity)
         {
+            ValidateCouponSchemeDates(entity);
             const string query = @"
                 INSERT INTO coupons (
                     ""orgId"", ""locationId"", code, ""codePrefix"", ""codeSuffix"", ""codeStartNumber"", ""codeLength"", ""couponQuantity"", ""autoGenerateCodes"", ""eligibleLocationIds"", ""allowWithOtherDiscounts"", ""allowWithLoyalty"", title, description, ""discountType"", ""discountValue"", ""maxDiscount"", ""flatPrice"", ""buyQty"", ""freeQty"", ""freeItemName"", ""appliesTo"", ""targetIds"", ""targetNames"", ""minBillAmount"", ""minQuantity"", ""minBookingValue"", ""customerSegment"", ""targetCustomerId"", ""discountSlabs"", ""inactiveDays"", ""staffId"", ""paymentMethod"", ""firstAppointmentOnly"", ""advanceBookingDays"", ""validityStart"", ""validityEnd"", ""validDays"", ""validTimeStart"", ""validTimeEnd"", ""flashEndsAt"", ""usageLimitMode"", ""totalUsageLimit"", ""perCustomerLimit"", ""usageCount"", status, ""campaignTag"", createdby, createdon, updatedby, updatedon
@@ -104,7 +181,7 @@ namespace Krios.Services.Krios
                     entity.id = Convert.ToInt64(reader["id"]);
             }
 
-            await GenerateCodePoolTransaction(db, entity);
+            await GenerateCodePoolIfNeededTransaction(db, entity);
         }
 
         public async Task<Coupon> Update(Coupon entity)
@@ -112,12 +189,13 @@ namespace Krios.Services.Krios
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
             await UpdateTransaction(db, entity);
-            await GenerateCodePoolTransaction(db, entity);
+            await GenerateCodePoolIfNeededTransaction(db, entity);
             return entity;
         }
 
         public async Task<bool> UpdateTransaction(IDb db, Coupon entity)
         {
+            ValidateCouponSchemeDates(entity);
             const string query = @"
                 UPDATE coupons SET
                     ""orgId"" = @orgId,
@@ -331,53 +409,14 @@ namespace Krios.Services.Krios
             await db.BeginTransaction();
             try
             {
-                var rows = await SelectTransaction(db, new CouponSelectReq { id = req.couponId, orgId = req.orgId });
-                var coupon = rows.FirstOrDefault();
-                if (coupon == null)
+                var res = await ClaimAtPosTransaction(db, req);
+                if (!res.success)
                 {
                     await db.RollbackTransaction();
-                    return new CouponClaimAtPosRes { errorMessage = "Coupon not found" };
+                    return res;
                 }
-
-                Voucher voucher = null;
-                if (req.voucherId > 0)
-                {
-                    var found = await voucherService.SelectTransaction(db, new VoucherSelectReq { id = req.voucherId, orgId = req.orgId });
-                    voucher = found.FirstOrDefault();
-                }
-                else if (!string.IsNullOrWhiteSpace(req.code))
-                {
-                    var found = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = req.orgId, code = req.code });
-                    voucher = found.FirstOrDefault(v => string.Equals(v.code, req.code, StringComparison.OrdinalIgnoreCase));
-                }
-
-                if (voucher != null)
-                {
-                    var used = voucher.invoiceId > 0 || voucher.billId > 0
-                        || string.Equals(voucher.status, "Redeemed", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(voucher.status, "Used", StringComparison.OrdinalIgnoreCase);
-                    if (used && !string.Equals(voucher.unlimited, "Yes", StringComparison.OrdinalIgnoreCase))
-                    {
-                        await db.RollbackTransaction();
-                        return new CouponClaimAtPosRes { errorMessage = "Coupon already used" };
-                    }
-
-                    var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
-                    voucher.status = "Redeemed";
-                    voucher.invoiceId = req.invoiceId;
-                    voucher.billId = req.invoiceId;
-                    voucher.customerId = req.customerId > 0 ? req.customerId : voucher.customerId;
-                    voucher.issueTo = voucher.customerId > 0 ? voucher.customerId.ToString() : voucher.issueTo;
-                    voucher.redeemedAt = today;
-                    voucher.discountAmount = req.discountAmount;
-                    voucher.redeemedLocationId = req.locationId > 0 ? req.locationId : voucher.locationId;
-                    await voucherService.UpdateTransaction(db, voucher);
-                }
-
-                coupon.usageCount += 1;
-                await UpdateTransaction(db, coupon);
                 await db.CommitTransaction();
-                return new CouponClaimAtPosRes { success = true };
+                return res;
             }
             catch (Exception ex)
             {
@@ -386,7 +425,51 @@ namespace Krios.Services.Krios
             }
         }
 
-        private async Task GenerateCodePoolTransaction(IDb db, Coupon coupon)
+        public async Task<CouponClaimAtPosRes> ClaimAtPosTransaction(IDb db, CouponClaimAtPosReq req)
+        {
+            var rows = await SelectTransaction(db, new CouponSelectReq { id = req.couponId, orgId = req.orgId });
+            var coupon = rows.FirstOrDefault();
+            if (coupon == null)
+                return new CouponClaimAtPosRes { errorMessage = "Coupon not found" };
+
+            Voucher? voucher = null;
+            if (req.voucherId > 0)
+            {
+                var found = await voucherService.SelectTransaction(db, new VoucherSelectReq { id = req.voucherId, orgId = req.orgId });
+                voucher = found.FirstOrDefault();
+            }
+            else if (!string.IsNullOrWhiteSpace(req.code))
+            {
+                var found = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = req.orgId, code = req.code });
+                voucher = found.FirstOrDefault(v => string.Equals(v.code, req.code, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (voucher != null)
+            {
+                var used = voucher.invoiceId > 0 || voucher.billId > 0
+                    || string.Equals(voucher.status, "Redeemed", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(voucher.status, "Used", StringComparison.OrdinalIgnoreCase);
+                if (used && !string.Equals(voucher.unlimited, "Yes", StringComparison.OrdinalIgnoreCase))
+                    return new CouponClaimAtPosRes { errorMessage = "Coupon already used" };
+
+                var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
+                voucher.status = "Redeemed";
+                voucher.invoiceId = req.invoiceId;
+                voucher.billId = req.invoiceId;
+                voucher.customerId = req.customerId > 0 ? req.customerId : voucher.customerId;
+                voucher.issueTo = voucher.customerId > 0 ? voucher.customerId.ToString() : voucher.issueTo;
+                voucher.redeemedAt = today;
+                voucher.discountAmount = req.discountAmount;
+                voucher.redeemedLocationId = req.locationId > 0 ? req.locationId : voucher.locationId;
+                await voucherService.UpdateTransaction(db, voucher);
+            }
+
+            coupon.usageCount += 1;
+            await UpdateTransaction(db, coupon);
+            return new CouponClaimAtPosRes { success = true };
+        }
+
+        private async Task GenerateCodePoolIfNeededTransaction(IDb db, Coupon coupon)
         {
             if (coupon.id <= 0) return;
             if (string.Equals(coupon.autoGenerateCodes, "No", StringComparison.OrdinalIgnoreCase)) return;
@@ -395,6 +478,21 @@ namespace Krios.Services.Krios
             if (qty > 500) qty = 500;
 
             var existing = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = coupon.orgId, couponId = coupon.id });
+            var distinctIndexes = existing.Where(v => v.poolIndex > 0).Select(v => v.poolIndex).Distinct().Count();
+            if (distinctIndexes >= qty) return;
+
+            await GenerateCodePoolTransaction(db, coupon, existing, qty);
+        }
+
+        private async Task GenerateCodePoolTransaction(IDb db, Coupon coupon, List<Voucher>? prefetched = null, int? targetQty = null)
+        {
+            if (coupon.id <= 0) return;
+            if (string.Equals(coupon.autoGenerateCodes, "No", StringComparison.OrdinalIgnoreCase)) return;
+            var qty = targetQty ?? (int)Math.Max(coupon.couponQuantity, coupon.totalUsageLimit);
+            if (qty <= 0) return;
+            if (qty > 500) qty = 500;
+
+            var existing = prefetched ?? await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = coupon.orgId, couponId = coupon.id });
             var byIndex = existing.Where(v => v.poolIndex > 0).GroupBy(v => v.poolIndex).ToDictionary(g => g.Key, g => g.First());
             var usedCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var allOrg = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = coupon.orgId });

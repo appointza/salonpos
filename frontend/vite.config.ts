@@ -28,7 +28,13 @@ export default defineConfig({
     {
       name: "preserve-krios-urls",
       closeBundle() {
-        if (preservedUrls) fs.writeFileSync(urlsPath, preservedUrls);
+        if (preservedUrls) {
+          try {
+            fs.writeFileSync(urlsPath, preservedUrls);
+          } catch {
+            /* ignore when target is not writable or building mobile */
+          }
+        }
       },
     },
   ],

@@ -29,6 +29,7 @@ import {
   hasCodePoolConfigured,
   listCouponPoolCodes,
   previewPoolCodes,
+  serverGeneratesCodePool,
   shouldGenerateCodePool,
   syncCouponCodePool,
 } from "@/pages/Coupons/coupon-code-pool";
@@ -70,7 +71,7 @@ function CouponDetailPage() {
   const { user } = useAuth();
   const { canEditHere } = usePermissions();
   const allowMutate = user?.role === "SUPER_ADMIN" || canEditHere;
-  const { allRows, create: createRow, create } = useApi();
+  const { allRows, create: createRow, create, reloadCollections } = useApi();
   const { update } = useCollection(COUPONS_COLLECTION);
 
   const [editing, setEditing] = useState<Row | null>(null);
@@ -148,9 +149,8 @@ function CouponDetailPage() {
     update(String(editing.id), payload);
 
     if (shouldGenerateCodePool(payload)) {
-      const pool = syncCouponCodePool({ db: allRows, create: createRow }, payload);
       toast.success("Coupon updated", {
-        description: pool.generated > 0 ? `${pool.generated} new codes generated · ${pool.total} total` : `${pool.total} codes in pool`,
+        description: "Codes are generated on the server when you save. Refresh the list if new codes are slow to appear.",
       });
     } else {
       toast.success("Coupon updated");
@@ -160,6 +160,13 @@ function CouponDetailPage() {
 
   function regenerateMissing() {
     if (!allowMutate || !couponRow) return;
+    if (serverGeneratesCodePool(couponRow)) {
+      void reloadCollections(["vouchers"]);
+      toast.message("Codes are generated on the server", {
+        description: "Save the scheme or wait a moment, then refresh the list.",
+      });
+      return;
+    }
     const result = syncCouponCodePool({ db: allRows, create }, couponRow);
     if (result.generated > 0) {
       toast.success(`Generated ${result.generated} new codes`, { description: `${result.total} total in pool` });

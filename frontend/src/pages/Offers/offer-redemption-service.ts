@@ -61,6 +61,20 @@ export function listOffersForPublicGuest(
   const pool = (db[QR_OFFERS] ?? []).filter((offer) => {
     if (String(offer["orgId"] ?? "") !== String(input.orgId)) return false;
     if (String(offer["status"] ?? "") !== "Active") return false;
+    if (!String(offer["title"] ?? "").trim()) return false;
+    const offerAmt = Number(offer["value"] ?? offer["offerValue"] ?? 0);
+    const type = String(offer["offerType"] ?? "").trim();
+    const segment = String(offer["eligibleSegment"] ?? "");
+    const hasTerms =
+      (Number.isFinite(offerAmt) && offerAmt > 0) ||
+      type === "Free service" ||
+      type === "Free item" ||
+      Boolean(type) ||
+      Number(offer["buyQty"] ?? 0) > 0 ||
+      Number(offer["freeQty"] ?? 0) > 0 ||
+      Boolean(String(offer["description"] ?? "").trim()) ||
+      (segment === "New customer" && Boolean(String(offer["title"] ?? "").trim()));
+    if (!hasTerms) return false;
     const loc = String(offer["locationId"] ?? "");
     if (loc && loc !== "0" && loc !== String(input.locationId)) return false;
     return isOfferInValidityWindow(offer, day);

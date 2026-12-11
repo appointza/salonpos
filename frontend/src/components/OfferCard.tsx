@@ -1,7 +1,7 @@
 import { Calendar, Gift, Pencil, Tag, Trash2, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useCollection, type Row } from "@/store";
+import { useDataOptional, type Row } from "@/store";
 import {
   getOfferBadgeLabel,
   getOfferHeadline,
@@ -17,10 +17,21 @@ type OfferCardProps = {
   onDelete?: () => void;
   readOnly?: boolean;
   validityLabel?: string;
+  /** Public booking passes bootstrap services; admin uses store. */
+  services?: Row[];
 };
 
-export function OfferCard({ offer, outletName, onEdit, onDelete, readOnly, validityLabel }: OfferCardProps) {
-  const { rows: services } = useCollection("services");
+export function OfferCard({
+  offer,
+  outletName,
+  onEdit,
+  onDelete,
+  readOnly,
+  validityLabel,
+  services: servicesProp,
+}: OfferCardProps) {
+  const admin = useDataOptional();
+  const services = servicesProp ?? admin?.allRows["services"] ?? [];
   const status = String(offer["status"] ?? "Draft");
   const segment = String(offer["eligibleSegment"] ?? "All");
   const headline = getOfferHeadline(offer, services);

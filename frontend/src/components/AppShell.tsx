@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useData } from "@/store";
+import { collectionKeysForPath } from "@/route-collections";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { LogOut, Menu, ChevronRight } from "lucide-react";
 import { AdminNav } from "@/components/admin/AdminNav";
@@ -22,9 +24,34 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { allowedNav } = usePermissions();
   const navigate = useNavigate();
   const t = useT();
+  const { reloadCollections } = useData();
+
+  useEffect(() => {
+    const keys = collectionKeysForPath(pathname);
+    if (keys.length > 0) void reloadCollections(keys);
+  }, [pathname, reloadCollections]);
 
   const allowed = user?.role === "SUPER_ADMIN" ? "all" : allowedNav;
   const breadcrumb = adminBreadcrumbLabel(pathname);
+
+  useLayoutEffect(() => {
+    const titles: Record<string, string> = {
+      "/dashboard": "Dashboard — Krios",
+      "/reports": "Reports — Krios",
+      "/coupons": "Coupons — Krios",
+      "/prize-wheel": "Guest prizes — Krios",
+      "/pos": "POS — Krios",
+      "/settings": "Settings — Krios",
+      "/appointments": "Appointments — Krios",
+      "/customers": "Customers — Krios",
+      "/offers": "QR Offers — Krios",
+      "/growth": "Growth — Krios",
+      "/memberships": "Memberships — Krios",
+    };
+    const base = pathname.split("?")[0] ?? "";
+    const hit = Object.entries(titles).find(([path]) => base === path || base.startsWith(`${path}/`));
+    document.title = hit?.[1] ?? `${breadcrumb} — Krios`;
+  }, [pathname, breadcrumb]);
 
   return (
     <div className={cn("min-h-dvh bg-background", open && "max-lg:overflow-hidden")}>
@@ -73,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {open && <div className="fixed inset-0 z-30 bg-foreground/30 lg:hidden" onClick={() => setOpen(false)} />}
 
       <div className="lg:pl-[16.5rem]">
-        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-border bg-background/85 px-3 py-2.5 backdrop-blur sm:gap-3 sm:px-6 sm:py-3">
+        <header className="sticky top-0 z-20 flex flex-wrap items-center gap-1.5 border-b border-border bg-background/90 px-2 py-1.5 backdrop-blur sm:gap-3 sm:px-6 sm:py-2.5">
           <Button
             variant="outline"
             size="icon"
@@ -91,10 +118,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ChevronRight className="size-3.5 shrink-0" />
             <span className="truncate font-medium text-foreground">{t(breadcrumb)}</span>
           </nav>
-          <div className="flex w-full min-w-0 items-center justify-end gap-1.5 sm:ml-auto sm:w-auto sm:gap-2">
-            <OrgLocationSwitcher />
-            <LanguageSwitcher compact className="max-w-[7.5rem] shrink-0 sm:max-w-none" />
-            <ViewToggle className="shrink-0" />
+          <div className="flex w-full min-w-0 items-center justify-end gap-1 sm:ml-auto sm:w-auto sm:gap-2">
+            <OrgLocationSwitcher dense />
+            <LanguageSwitcher compact className="max-w-[6.5rem] shrink-0 sm:max-w-none" />
+            <ViewToggle className="shrink-0 max-lg:[&_button]:h-8 max-lg:[&_button]:px-2" />
             <span className="hidden size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground md:flex">
               {(user?.name ?? "Admin").slice(0, 2).toUpperCase()}
             </span>

@@ -1,5 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/WalkIn/WalkIn";
+import { DataProvider } from "@/store";
+import { parseLocationSearchParam } from "@/pages/Book/parse-loc-search";
+
+function WalkInAdminRoute() {
+  return (
+    <DataProvider>
+      <Page />
+    </DataProvider>
+  );
+}
 
 const title = "Walk-in check-in — Krios";
 const description = "Enter your details, check in, and spin the wheel or scratch your daily reward card.";
@@ -7,7 +17,7 @@ const description = "Enter your details, check in, and spin the wheel or scratch
 export const Route = createFileRoute("/walk-in")({
   validateSearch: (search: Record<string, unknown>) => ({
     org: typeof search.org === "string" ? search.org : undefined,
-    loc: typeof search.loc === "string" ? search.loc : undefined,
+    loc: parseLocationSearchParam(search.loc),
   }),
   head: () => ({
     meta: [
@@ -18,5 +28,5 @@ export const Route = createFileRoute("/walk-in")({
       { property: "og:type", content: "website" },
     ],
   }),
-  component: Page,
+  component: WalkInAdminRoute,
 });

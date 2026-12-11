@@ -3,6 +3,7 @@ namespace Krios.Models.Krios
     public class UserLoginReq
     {
         public string email { get; set; } = "";
+        public string phone { get; set; } = "";
         public string password { get; set; } = "";
     }
 
@@ -19,6 +20,8 @@ namespace Krios.Models.Krios
         public string organizationSlug { get; set; } = "";
         public bool mustChangePassword { get; set; }
         public string language { get; set; } = "en";
+        public string access_token { get; set; } = "";
+        public string refresh_token { get; set; } = "";
     }
 
     public class UserChangePasswordReq

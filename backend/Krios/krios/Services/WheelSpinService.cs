@@ -83,7 +83,7 @@ namespace Krios.Services.Krios
 
             var today = DateTime.UtcNow.Date;
             var actor = requeststate.usercontext.id > 0 ? requeststate.usercontext.id.ToString() : "system";
-            entity.status = string.IsNullOrWhiteSpace(entity.status) ? "Active" : entity.status;
+            entity.status = string.IsNullOrWhiteSpace(entity.status) ? "Pending" : entity.status;
             if (entity.createdon == null) entity.createdon = today;
             if (entity.updatedon == null) entity.updatedon = today;
             if (string.IsNullOrWhiteSpace(entity.createdby)) entity.createdby = actor;

@@ -9,7 +9,7 @@ import { joinPaths, PERMISSION_SCREENS, permissionSummary, splitPaths } from "@/
 import { useCollection, type Row } from "@/store";
 import { useTenant } from "@/tenant";
 
-const title = "Roles & permissions — Luxe Salon CRM";
+const title = "Roles & permissions";
 const description = "Create roles and set view or edit access for each screen.";
 const ALL_PATHS = PERMISSION_SCREENS.map((s) => s.to);
 

@@ -49,6 +49,10 @@ namespace Krios.Services.Krios
                 qb.AddParameter("status", "=", "status", req.status, DbTypes.Types.String);
             else
                 qb.AddParameter("status", "<>", "status", "Inactive", DbTypes.Types.String);
+            if (req.dateFrom.HasValue)
+                qb.AddParameter("date", ">=", "dateFrom", req.dateFrom.Value.Date, DbTypes.Types.Date);
+            if (req.dateTo.HasValue)
+                qb.AddParameter("date", "<=", "dateTo", req.dateTo.Value.Date, DbTypes.Types.Date);
             qb.AddOrderBy(QueryBuilder.Order.ASC, "id");
             var command = qb.GetCommand(db);
 

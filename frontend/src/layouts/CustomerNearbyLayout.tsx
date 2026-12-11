@@ -6,6 +6,7 @@ import { useCustomerSession } from "@/pages/Login/customer-session";
 import { DeleteAccountButton } from "@/pages/Legal/DeleteAccountButton";
 import { ReportSafetyButton } from "@/pages/Legal/ReportSafetyButton";
 import { cn } from "@/utils/utils";
+import { DataProvider } from "@/store";
 
 const NAV = [
   { to: "/nearby", label: "Nearby", icon: MapPin, exact: true },
@@ -21,7 +22,7 @@ function pageTitle(pathname: string) {
   return "Nearby";
 }
 
-export function CustomerNearbyLayout() {
+function CustomerNearbyLayoutInner() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { customer, ready, signOut } = useCustomerSession();
@@ -180,5 +181,13 @@ export function CustomerNearbyLayout() {
         </main>
       </div>
     </div>
+  );
+}
+
+export function CustomerNearbyLayout() {
+  return (
+    <DataProvider>
+      <CustomerNearbyLayoutInner />
+    </DataProvider>
   );
 }

@@ -44,7 +44,33 @@ export class KriosBaseService<TEntity extends { id?: number }> {
       { item: req } satisfies ActionReq<TReq>,
       skipAuthorization,
     );
-    return (resp?.item ?? resp?.Item) as TRes;
+
+    if (resp == null) {
+      throw new Error("Empty response received from server");
+    }
+
+    if (typeof resp === "string") {
+      if ((resp as string).trim().startsWith("<")) {
+        throw new Error("Server returned HTML instead of JSON. Check the API URL and network connection.");
+      }
+      try {
+        const parsed = JSON.parse(resp);
+        const item = parsed?.item ?? parsed?.Item ?? parsed;
+        if (item !== undefined) return item as TRes;
+      } catch {
+        throw new Error("Invalid response format received from server");
+      }
+    }
+
+    const item = (resp as Record<string, unknown>)?.item ?? (resp as Record<string, unknown>)?.Item;
+    if (item === undefined) {
+      if (typeof resp === "object" && resp !== null && !("item" in resp) && !("Item" in resp)) {
+        return resp as unknown as TRes;
+      }
+      throw new Error("Server response missing expected data");
+    }
+
+    return item as TRes;
   }
 
   async entity(skipAuthorization = false): Promise<TEntity> {

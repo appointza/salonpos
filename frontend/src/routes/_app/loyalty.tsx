@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { LoyaltyLayout } from "@/pages/Loyalty/Loyalty";
 
-const title = "Loyalty — Luxe Salon CRM";
+const title = "Loyalty";
 const description = "Program rules drive POS earn/redeem. The ledger is written only at checkout.";
 
 export const Route = createFileRoute("/_app/loyalty")({

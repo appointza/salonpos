@@ -1,5 +1,7 @@
+import { lazy } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Page } from "@/pages/Reports/Reports";
+
+const Page = lazy(() => import("@/pages/Reports/Reports").then((m) => ({ default: m.Page })));
 
 
 export const Route = createFileRoute("/_app/reports")({

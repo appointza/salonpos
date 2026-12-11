@@ -15,6 +15,8 @@ import {
   stylistMayMutate,
 } from "@/pages/Staff/staff-scope";
 import { API_COLLECTION_KEYS, ENTITY_SERVICE_MAP } from "@/entity-service-map";
+import { isPublicSalonBrowserPath } from "@/pages/Book/public-route";
+import { enrichInvoiceRows, invoiceInLocationScope } from "@/pages/Invoices/invoice-rows";
 import { rowToEntity, toRow } from "@/entity-row";
 import type { KriosSelectReq } from "@/services/krios-base.service";
 import { authTokenStore } from "@/utils/auth-token.util";
@@ -27,6 +29,8 @@ export type Db = Record<string, Row[]>;
 const ORG_WIDE = new Set([
   "organizations",
   "locations",
+  /** Outlet network is org-level; header location filter should not empty this list. */
+  "franchises",
   "membershipPlans",
   "loyalty",
   "loyaltyTransactions",
@@ -53,7 +57,7 @@ type Ctx = {
   error: string | null;
   reload: () => Promise<void>;
   /** Fetch these collections again from the API and replace the cache. */
-  reloadCollections: (keys: string[]) => Promise<void>;
+  reloadCollections: (keys: string[]) => Promise<boolean>;
   /** Merge API/cache rows without calling Save again (e.g. after CompleteSale). */
   applyCache: (updater: (prev: Db) => Db) => void;
   create: (collection: string, row: Row, orgOverride?: string | number) => Promise<Row | void>;
@@ -65,14 +69,46 @@ type Ctx = {
 
 const DataContext = createContext<Ctx | null>(null);
 
-async function loadCollectionFromApi(collection: string, orgId: number): Promise<Row[]> {
+async function loadCollectionFromApi(collection: string, orgId: number, bustCache = false): Promise<Row[]> {
+  const cacheKey = `${orgId}:${collection}`;
+  if (!bustCache) {
+    const hit = collectionCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < COLLECTION_CACHE_TTL_MS) return hit.rows;
+  }
   const service = ENTITY_SERVICE_MAP[collection];
   if (!service) return [];
   const req: KriosSelectReq = { orgId };
   const items = authTokenStore.getAccessToken()
     ? await service.select(req)
     : await service.selectPublic(req);
-  return items.map((item) => toRow(item as Record<string, unknown>));
+  const rows = items.map((item) => toRow(item as Record<string, unknown>));
+  collectionCache.set(cacheKey, { at: Date.now(), rows });
+  return rows;
+}
+
+/** Loaded on login so the shell and POS can render; other collections load on demand. */
+const CORE_LOAD_KEYS = ["organizations", "locations", "services", "staff"] as const;
+
+const COLLECTION_CACHE_TTL_MS = 3 * 60 * 1000;
+const collectionCache = new Map<string, { at: number; rows: Row[] }>();
+
+async function loadCollectionsFromApi(
+  orgId: number,
+  keys: readonly string[],
+  onKeyError?: (key: string, message: string) => void,
+): Promise<Db> {
+  const db: Db = {};
+  await Promise.all(
+    keys.map(async (key) => {
+      try {
+        db[key] = await loadCollectionFromApi(key, orgId);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Request failed";
+        onKeyError?.(key, msg);
+      }
+    }),
+  );
+  return db;
 }
 
 async function loadAllFromApi(orgId: number): Promise<Db> {
@@ -92,7 +128,7 @@ async function loadAllFromApi(orgId: number): Promise<Db> {
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const { orgId, locationId, org } = useTenant();
+  const { orgId, locationId, org, loading: tenantLoading } = useTenant();
   const { user } = useAuth();
   const [db, setDb] = useState<Db>(emptyDb);
   const dbRef = useRef(db);
@@ -102,7 +138,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     const oid = Number(orgId);
+    if (!authTokenStore.getAccessToken()) {
+      setDb(emptyDb());
+      setLoading(false);
+      setError(null);
+      return;
+    }
     if (!oid) {
+      if (tenantLoading) return;
+      setLoading(false);
+      setError(org.orgId === 0 ? "Organization context is not ready" : null);
+      return;
+    }
+    if (typeof window !== "undefined" && isPublicSalonBrowserPath(window.location.pathname)) {
       setDb(emptyDb());
       setLoading(false);
       setError(null);
@@ -111,23 +159,30 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const remote = await loadAllFromApi(oid);
-      setDb((prev) => {
-        const next: Db = { ...remote };
+      for (const key of [...collectionCache.keys()]) {
+        if (key.startsWith(`${oid}:`)) collectionCache.delete(key);
+      }
+      const remote = await loadCollectionsFromApi(oid, CORE_LOAD_KEYS);
+      setDb(() => {
+        const prev = dbRef.current;
+        const next: Db = { ...prev, ...remote };
         for (const key of LOCAL_ONLY) {
           if (prev[key]?.length) next[key] = prev[key];
         }
-        return next;
+        const hydrated = hydrateBillSettings(
+          hydrateServiceDisplaySettings(hydrateBookingRules(hydratePublicBookingSettings(hydrateReferralRules(next)))),
+        );
+        dbRef.current = hydrated;
+        return hydrated;
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to load data from API";
       setError(msg);
-      setDb(emptyDb());
       toast.error(msg);
     } finally {
       setLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, tenantLoading, org.orgId]);
 
   useEffect(() => {
     void reload();
@@ -141,36 +196,64 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const reloadCollections = useCallback(
     async (keys: string[]) => {
+      if (typeof window !== "undefined" && isPublicSalonBrowserPath(window.location.pathname)) return false;
       const oid = Number(orgId);
-      if (!oid) return;
+      if (!authTokenStore.getAccessToken()) return false;
+      if (!oid) {
+        if (!tenantLoading) {
+          const msg = "Organization context is not ready";
+          toast.error(msg);
+          throw new Error(msg);
+        }
+        return false;
+      }
       const wanted = [...new Set(keys.filter((k) => Boolean(ENTITY_SERVICE_MAP[k]) && !LOCAL_ONLY.has(k)))];
-      if (wanted.length === 0) return;
-      const pairs = await Promise.all(
-        wanted.map(async (key) => {
-          try {
-            return [key, await loadCollectionFromApi(key, oid)] as const;
-          } catch {
-            return [key, [] as Row[]] as const;
-          }
-        }),
-      );
+      if (wanted.length === 0) return true;
+      for (const key of wanted) collectionCache.delete(`${oid}:${key}`);
+      const failures: string[] = [];
+      const loaded = await loadCollectionsFromApi(oid, wanted, (key, message) => {
+        failures.push(key);
+        toast.error(`Could not load ${key}`, {
+          description: message,
+          action: {
+            label: "Retry",
+            onClick: () => void reloadCollections([key]),
+          },
+        });
+      });
+      const pairs = Object.entries(loaded) as [string, Row[]][];
       persist((prev) => {
         const next: Db = { ...prev };
-        for (const [key, rows] of pairs) next[key] = rows;
+        for (const [key, rawRows] of pairs) {
+          if (!rawRows?.length && failures.includes(key) && (prev[key]?.length ?? 0) > 0) continue;
+          let rows = rawRows ?? [];
+          if (key === "invoices" && rows.length > 0) {
+            rows = enrichInvoiceRows(rows, org);
+          }
+          next[key] = rows;
+        }
         return hydrateServiceDisplaySettings(
           hydrateBookingRules(hydratePublicBookingSettings(hydrateReferralRules(next))),
         );
       });
+      if (failures.length === wanted.length) {
+        throw new Error(`Could not load: ${failures.join(", ")}`);
+      }
+      return true;
     },
-    [orgId, persist],
+    [orgId, tenantLoading, persist, org],
   );
 
   const scoped = useMemo<Db>(() => {
     const out: Db = {};
+    const orgReady = Number(orgId) > 0;
     for (const [key, rows] of Object.entries(db)) {
       out[key] = rows.filter((r) => {
-        if (String(r["orgId"]) !== String(orgId)) return false;
+        if (!orgReady) return false;
+        const rowOrg = Number(r["orgId"]) > 0 ? String(r["orgId"]) : String(orgId);
+        if (rowOrg !== String(orgId)) return false;
         if (ORG_WIDE.has(key) || locationId === "all") return true;
+        if (key === "invoices") return invoiceInLocationScope(r, locationId, org.locations);
         return String(r["locationId"]) === String(locationId);
       });
     }
@@ -204,7 +287,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       filtered[key] = rows.filter((r) => rowVisibleToStylist(key, r, me, related));
     }
     return filtered;
-  }, [db, orgId, locationId, user]);
+  }, [db, orgId, locationId, user, org.locations]);
 
   const value = useMemo<Ctx>(() => {
     const defaultLocation = locationId === "all" ? (org.locations[0]?.locationId ?? 0) : locationId;
@@ -215,15 +298,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (raw !== undefined && raw !== null && raw !== "") return Number(raw) || 0;
       return Number(defaultLocation) || 0;
     };
-    const stamp = (row: Row, orgOverride?: string | number): Row => ({
-      createdby: actor,
-      createdon: today,
-      ...row,
-      orgId: Number(orgOverride ?? orgId) || 0,
-      locationId: resolveLocationId(row),
-      updatedby: actor,
-      updatedon: today,
-    });
+    const stamp = (row: Row, orgOverride?: string | number): Row => {
+      const preservedOrg =
+        Number(row["orgId"]) > 0
+          ? Number(row["orgId"])
+          : Number(orgOverride ?? orgId) || 0;
+      return {
+        createdby: actor,
+        createdon: today,
+        ...row,
+        orgId: Number(orgOverride ?? preservedOrg) || preservedOrg,
+        locationId: resolveLocationId(row),
+        updatedby: actor,
+        updatedon: today,
+      };
+    };
     const me =
       user?.role === "STYLIST" ? resolveStaffForUser((db["staff"] ?? []).filter((s) => String(s["orgId"]) === String(orgId)), user) : null;
     const guard = (collection: string, row: Row) => {
@@ -276,11 +365,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         persist((prev) => ({ ...prev, [collection]: [allowed, ...(prev[collection] ?? [])] }));
         return allowed;
       },
-      update: async (collection, id, row) => {
+      update: async (collection, id, row, orgOverride?) => {
         const snapshot = dbRef.current;
         const current = (snapshot[collection] ?? []).find((r) => String(r.id) === String(id));
         if (!current) return;
-        const allowed = guard(collection, stamp({ ...current, ...row }));
+        const merged = { ...current, ...row };
+        const allowed = guard(collection, stamp(merged, orgOverride ?? merged["orgId"]));
         if (!allowed) return;
         const service = ENTITY_SERVICE_MAP[collection];
         if (service) {
@@ -369,6 +459,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
+export function useDataOptional() {
+  return useContext(DataContext);
+}
+
 export function useData() {
   const ctx = useContext(DataContext);
   if (!ctx) throw new Error("useData must be used inside DataProvider");
@@ -376,14 +470,33 @@ export function useData() {
 }
 
 export function useCollection(collection: string, options?: { autoload?: boolean; refetchOnMount?: boolean }) {
-  const { db, create, update, remove, loading, error, reloadCollections } = useData();
+  const { db, create, update, remove, loading, error, reloadCollections, orgId, locationId } = useData();
+  const { loading: tenantLoading } = useTenant();
+  const [collectionLoading, setCollectionLoading] = useState(false);
+  const tokenReady = Boolean(authTokenStore.getAccessToken());
+  const orgReady = Number(orgId) > 0;
+  const scopeKey = `${orgId}:${locationId}`;
+
   useEffect(() => {
     if (!options?.refetchOnMount) return;
-    void reloadCollections([collection]);
-  }, [collection, options?.refetchOnMount, reloadCollections]);
+    if (tenantLoading || !orgReady || !tokenReady) return;
+    let cancelled = false;
+    setCollectionLoading(true);
+    void reloadCollections([collection])
+      .catch(() => {
+        /* toast shown in reloadCollections */
+      })
+      .finally(() => {
+        if (!cancelled) setCollectionLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [collection, options?.refetchOnMount, reloadCollections, orgReady, tokenReady, tenantLoading, scopeKey]);
+
   return {
     rows: db[collection] ?? [],
-    loading,
+    loading: loading || collectionLoading,
     error,
     create: (row: Row) => create(collection, row),
     update: (id: string | number, row: Row) => update(collection, id, row),

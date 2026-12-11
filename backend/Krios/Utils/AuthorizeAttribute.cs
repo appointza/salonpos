@@ -18,13 +18,15 @@ namespace Krios.Utils
         }
         public void OnAuthorization(AuthorizationFilterContext context)
         {
-
-            //var user = (Users)context.HttpContext.Items["User"];
-            //if (user == null)
-            //{
-            //    context.Result = new JsonResult(new { message = "Unauthorized" }) { StatusCode = StatusCodes.Status401Unauthorized };
-            //    return;
-            //}
+            var user = context.HttpContext.GetCurrentUser();
+            if (!user.IsAuthenticated)
+            {
+                context.Result = new JsonResult(new { message = "Unauthorized" })
+                {
+                    StatusCode = StatusCodes.Status401Unauthorized,
+                };
+                return;
+            }
 
             //Boolean allowAccess = false;
             //_roleList.ForEach(role => {

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useTenant } from "@/tenant";
 
-const title = "Subscription Plans — Luxe Salon CRM";
+const title = "Subscription Plans";
 const description = "Compare plans, limits and billing cycles for your salon organisation.";
 
 const PLANS = [

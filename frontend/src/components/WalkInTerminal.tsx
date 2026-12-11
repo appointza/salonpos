@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Layers, MapPin, MessageSquareHeart, RotateCcw, Sparkles, Star, UserRound } from "lucide-react";
 import { salonLogoUrl } from "@/brand";
 import { KriosLogo } from "@/components/KriosLogo";
@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ScratchCard } from "@/components/ScratchCard";
 import { SpinWheel } from "@/components/SpinWheel";
 import { useAuth } from "@/hooks/useAuth";
-import { dbWithRow } from "@/pages/Book/booking";
+import { dbWithRow, isRowActive } from "@/pages/Book/booking";
 import { autoApproveCheckin, QR_CHECKINS } from "@/pages/LoyaltyCheckins/checkin-service";
 import { findCustomerByPhoneInOrg, normalizePhone } from "@/pages/Customers/customer-lookup";
 import { isValidPhone, upsertCustomerByPhone } from "@/pages/Customers/customer-store";
@@ -29,11 +29,17 @@ import {
   WHEEL_SEGMENTS,
 } from "@/pages/LoyaltyQr/qr-loyalty";
 import {
-  guestRewardGames,
+  guestRewardGamesForOrgRow,
   publicBookingSettingsForOrg,
   usePublicBookingSettings,
 } from "@/pages/Book/public-booking-settings";
-import { offerAvailWithinMessage, readRewardDistribution, useRewardDistribution } from "@/pages/PrizeWheel/reward-distribution";
+import {
+  offerAvailWithinMessage,
+  readRewardDistribution,
+  rewardsEligibleForGuestTier,
+  useRewardDistribution,
+} from "@/pages/PrizeWheel/reward-distribution";
+import { idNum } from "@/ids";
 import {
   customerScratchedToday,
   getTodayScratchPlay,
@@ -41,13 +47,14 @@ import {
   selectScratchPrize,
 } from "@/pages/ScratchCard/scratch-service";
 import { uniquePrizeCatalog } from "@/pages/PrizeWheel/prize-help";
-import { useData, type Row } from "@/store";
+import { useDataOptional, type Row } from "@/store";
 import { customerService } from "@/services/customer.service";
-import { feedbackService } from "@/services/feedback.service";
 import { organizationService } from "@/services/organization.service";
 import { scratchPrizeService } from "@/services/scratchPrize.service";
 import { wheelSegmentService } from "@/services/wheelSegment.service";
-import { useTenant } from "@/tenant";
+import { publicSlug, useTenant } from "@/tenant";
+import { usePublicSalonBootstrap } from "@/hooks/usePublicSalonBootstrap";
+import { publicSalonService } from "@/services/public-salon.service";
 import {
   customerSpunToday,
   getTodayWheelSpin,
@@ -59,6 +66,7 @@ type Step = "details" | "reward" | "feedback" | "done";
 export function WalkInTerminal({
   publicMode = false,
   bookingOrgId,
+  orgSlug: orgSlugProp,
   initialLocationId,
   initialReferralCode,
 }: {
@@ -68,9 +76,14 @@ export function WalkInTerminal({
   initialLocationId?: string;
   initialReferralCode?: string;
 }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { tenants, org, location, locationId, scopeLabel, setOrgId } = useTenant();
-  const { allRows, create, update, applyCache } = useData();
+  const adminCtx = useDataOptional();
+  const adminRows = adminCtx?.allRows ?? {};
+  const create = adminCtx?.create ?? (async () => undefined);
+  const update = adminCtx?.update ?? (async () => undefined);
+  const adminApplyCache = adminCtx?.applyCache;
   const staffSettings = usePublicBookingSettings();
   const staffRewardDist = useRewardDistribution();
 
@@ -78,28 +91,40 @@ export function WalkInTerminal({
     () => tenants.find((t) => String(t.orgId) === String(bookingOrgId)) ?? org,
     [tenants, bookingOrgId, org],
   );
-  const activeOrgId = activeOrg.orgId;
+  const slug = orgSlugProp || publicSlug(activeOrg);
+  const {
+    db: bootDb,
+    loading: bootLoading,
+    error: bootError,
+    reload: reloadBootstrap,
+  } = usePublicSalonBootstrap(publicMode ? slug : undefined, Number(initialLocationId) || 0);
+  const bootOrgId = bootDb?.organizations?.[0]?.["orgId"];
+  const activeOrgId = (bookingOrgId ?? bootOrgId ?? activeOrg.orgId) as typeof activeOrg.orgId;
+  const [guestRows, setGuestRows] = useState(adminRows);
+  useEffect(() => {
+    if (publicMode && bootDb) setGuestRows(bootDb);
+  }, [publicMode, bootDb]);
+  const allRows = publicMode ? guestRows : adminRows;
+  const applyCache = publicMode
+    ? (updater: (prev: typeof adminRows) => typeof adminRows) => setGuestRows((prev) => updater(prev))
+    : adminApplyCache;
 
   useEffect(() => {
-    if (bookingOrgId && Number(bookingOrgId) !== Number(org.orgId)) setOrgId(Number(bookingOrgId));
-  }, [bookingOrgId, org.orgId, setOrgId]);
+    const oid = Number(bookingOrgId || bootOrgId);
+    if (oid > 0 && oid !== Number(org.orgId)) setOrgId(oid);
+  }, [bookingOrgId, bootOrgId, org.orgId, setOrgId]);
 
   useEffect(() => {
+    if (publicMode) return;
     const oid = Number(activeOrgId);
     if (!oid) return;
     let cancelled = false;
     const orgReq = { orgId: oid };
-    const load = publicMode
-      ? Promise.all([
-          wheelSegmentService.selectPublic(orgReq),
-          scratchPrizeService.selectPublic(orgReq),
-          organizationService.selectPublic(orgReq),
-        ])
-      : Promise.all([
-          wheelSegmentService.select(orgReq),
-          scratchPrizeService.select(orgReq),
-          organizationService.select(orgReq),
-        ]);
+    const load = Promise.all([
+      wheelSegmentService.select(orgReq),
+      scratchPrizeService.select(orgReq),
+      organizationService.select(orgReq),
+    ]);
     void load
       .then(([wheels, scratches, orgs]) => {
         if (cancelled) return;
@@ -141,11 +166,30 @@ export function WalkInTerminal({
     [publicMode, orgRow, staffRewardDist.config],
   );
 
+  const publicOutlets = useMemo(() => {
+    if (!publicMode) return activeOrg.locations;
+    const rows = (allRows["locations"] ?? [])
+      .map((l) => ({
+        locationId: String(l["locationId"] ?? l.id ?? ""),
+        name: String(l["name"] ?? ""),
+        city: String(l["city"] ?? ""),
+        address: String(l["address"] ?? ""),
+      }))
+      .filter((l) => l.locationId && String(l.locationId) !== "0");
+    return rows.length ? rows : activeOrg.locations;
+  }, [publicMode, allRows, activeOrg.locations]);
+
   const [pickedLocationId, setPickedLocationId] = useState(
-    initialLocationId && activeOrg.locations.some((l) => String(l.locationId) === String(initialLocationId))
+    initialLocationId && publicOutlets.some((l) => String(l.locationId) === String(initialLocationId))
       ? initialLocationId
-      : (activeOrg.locations[0]?.locationId ?? ""),
+      : (publicOutlets[0]?.locationId ?? ""),
   );
+
+  useEffect(() => {
+    if (!initialLocationId) return;
+    if (!publicOutlets.some((l) => String(l.locationId) === String(initialLocationId))) return;
+    setPickedLocationId(initialLocationId);
+  }, [initialLocationId, publicOutlets]);
 
   const effLocationId = publicMode
     ? pickedLocationId
@@ -153,6 +197,7 @@ export function WalkInTerminal({
       ? (activeOrg.locations[0]?.locationId ?? "")
       : (location?.locationId ?? locationId);
   const outletName =
+    publicOutlets.find((l) => String(l.locationId) === String(effLocationId))?.name ??
     activeOrg.locations.find((l) => l.locationId === effLocationId)?.name ??
     location?.name ??
     "";
@@ -175,6 +220,8 @@ export function WalkInTerminal({
   const [feedbackSaving, setFeedbackSaving] = useState(false);
   const [codeCheck, setCodeCheck] = useState<WalkInCodeResult | null>(null);
   const [codeChecking, setCodeChecking] = useState(false);
+  const [lookupPending, setLookupPending] = useState(false);
+  const nameTouchedRef = useRef(false);
 
   const staffLabel = publicMode ? "Self walk-in" : user?.name ?? "Walk-in desk";
 
@@ -182,27 +229,39 @@ export function WalkInTerminal({
     () => activePrograms((allRows["loyalty"] ?? []).filter((p) => String(p["orgId"]) === String(activeOrgId)), effLocationId),
     [allRows, activeOrgId, effLocationId],
   );
-  const wheelSegments = useMemo(() => {
-    const loc = String(effLocationId ?? "");
-    const all = (allRows[WHEEL_SEGMENTS] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
-    const here = all.filter((s) => !s["locationId"] || String(s["locationId"]) === loc || String(s["locationId"]) === "0");
-    return uniquePrizeCatalog(here.length ? here : all);
-  }, [allRows, activeOrgId, effLocationId]);
-  const scratchPrizes = useMemo(() => {
-    const loc = String(effLocationId ?? "");
-    const all = (allRows[SCRATCH_PRIZES] ?? []).filter(
-      (p) => String(p["orgId"]) === String(activeOrgId) && String(p["active"] ?? "Yes") !== "No",
-    );
-    const here = all.filter((p) => !p["locationId"] || String(p["locationId"]) === loc || String(p["locationId"]) === "0");
-    return uniquePrizeCatalog(here.length ? here : all);
-  }, [allRows, activeOrgId, effLocationId]);
-
   const matchedCustomer = useMemo(
     () => findCustomerByPhoneInOrg(allRows["customers"] ?? [], phone, activeOrgId, effLocationId),
     [allRows, phone, activeOrgId, effLocationId],
   );
-  const guestTier = String((checkedIn ?? matchedCustomer)?.["tier"] ?? "");
-  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGames(bookingSettings);
+
+  useEffect(() => {
+    const known = String(matchedCustomer?.["name"] ?? "").trim();
+    if (known && !nameTouchedRef.current) setName(known);
+    const bday = String(matchedCustomer?.["birthday"] ?? matchedCustomer?.["dob"] ?? "").trim();
+    if (bday && !dob.trim()) setDob(bday);
+  }, [matchedCustomer, dob]);
+  const guestTier = String((checkedIn ?? matchedCustomer)?.["tier"] ?? "Bronze");
+  const wheelSegments = useMemo(() => {
+    const loc = String(effLocationId ?? "");
+    const all = (allRows[WHEEL_SEGMENTS] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
+    const here = all.filter((s) => !s["locationId"] || String(s["locationId"]) === loc || String(s["locationId"]) === "0");
+    const base = uniquePrizeCatalog(here.length ? here : all);
+    return rewardsEligibleForGuestTier(base, guestTier);
+  }, [allRows, activeOrgId, effLocationId, guestTier]);
+  const scratchPrizes = useMemo(() => {
+    const loc = String(effLocationId ?? "");
+    const all = (allRows[SCRATCH_PRIZES] ?? []).filter(
+      (p) => String(p["orgId"]) === String(activeOrgId) && isRowActive(p),
+    );
+    const here = all.filter((p) => !p["locationId"] || String(p["locationId"]) === loc || String(p["locationId"]) === "0");
+    const base = uniquePrizeCatalog(here.length ? here : all);
+    return rewardsEligibleForGuestTier(base, guestTier);
+  }, [allRows, activeOrgId, effLocationId, guestTier]);
+  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGamesForOrgRow(
+    allRows,
+    activeOrgId,
+    guestTier,
+  );
   const rewardMode = showWheelGame || showScratchGame ? "reward" : null;
   const phoneReady = isValidPhone(phone);
   const shareCode = matchedCustomer
@@ -214,34 +273,52 @@ export function WalkInTerminal({
   useEffect(() => {
     if (!phoneReady || !activeOrgId) return;
     let cancelled = false;
-    const local = findCustomerByPhoneInOrg(allRows["customers"] ?? [], phone, activeOrgId, effLocationId, outletName);
-    if (local) {
-      setName(String(local["name"] ?? ""));
-      setDob(String(local["birthday"] ?? local["dob"] ?? ""));
-      return;
-    }
-    void customerService
-      .select({ orgId: Number(activeOrgId) })
-      .then((items) => {
-        if (cancelled) return;
-        const rows = items.map((item) => toRow(item as unknown as Record<string, unknown>));
-        applyCache((prev) => ({ ...prev, customers: rows }));
-        const found = findCustomerByPhoneInOrg(rows, phone, activeOrgId, effLocationId, outletName);
-        if (!found) {
-          setName("");
-          setDob("");
-          return;
-        }
-        setName(String(found["name"] ?? ""));
-        setDob(String(found["birthday"] ?? found["dob"] ?? ""));
-      })
-      .catch(() => undefined);
+    const timer = window.setTimeout(() => {
+      const local = findCustomerByPhoneInOrg(allRows["customers"] ?? [], phone, activeOrgId, effLocationId, outletName);
+      if (local) {
+        if (!nameTouchedRef.current && !name.trim()) setName(String(local["name"] ?? ""));
+        if (!dob.trim()) setDob(String(local["birthday"] ?? local["dob"] ?? ""));
+        setLookupPending(false);
+        return;
+      }
+      setLookupPending(true);
+      const lookup =
+        publicMode && slug
+          ? publicSalonService.lookupCustomer(slug, {
+              locationId: Number(effLocationId) || 0,
+              phone: normalizePhone(phone),
+            })
+          : customerService.lookupAtPos({
+              orgId: Number(activeOrgId),
+              locationId: Number(effLocationId) || 0,
+              phone: normalizePhone(phone),
+            });
+      void lookup
+        .then((res) => {
+          if (cancelled) return;
+          if (!res?.customer) {
+            setLookupPending(false);
+            return;
+          }
+          const row = toRow(res.customer as unknown as Record<string, unknown>);
+          applyCache((prev) => ({
+            ...prev,
+            customers: [row, ...(prev.customers ?? []).filter((c) => String(c.id) !== String(row.id))],
+          }));
+          if (!nameTouchedRef.current && !name.trim()) setName(String(row["name"] ?? ""));
+          if (!dob.trim()) setDob(String(row["birthday"] ?? row["dob"] ?? ""));
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (!cancelled) setLookupPending(false);
+        });
+    }, 450);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-    // Look up once per completed number. allRows is read from this render; including it refetches forever.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phone, phoneReady, activeOrgId, effLocationId, outletName]);
+  }, [phone, phoneReady, activeOrgId, effLocationId, outletName, publicMode, slug]);
 
   useEffect(() => {
     const code = referredBy.trim();
@@ -254,6 +331,7 @@ export function WalkInTerminal({
     setCodeChecking(true);
     const timer = window.setTimeout(() => {
       void validateWalkInCode(allRows, activeOrgId, code, phone, publicMode, {
+        publicSalonSlug: publicMode ? slug : undefined,
         locationId: effLocationId,
         hasService: false,
       }).then((res) => {
@@ -330,9 +408,53 @@ export function WalkInTerminal({
       offerCode = await validateWalkInCode(allRows, activeOrgId, referredBy, phone, publicMode, {
         locationId: effLocationId,
         hasService: false,
+        publicSalonSlug: publicMode ? slug : undefined,
       });
       setCodeCheck(offerCode);
       if (!offerCode.ok) return void toast.error(offerCode.reason ?? "Invalid coupon or referral code");
+    }
+
+    if (publicMode && slug) {
+      try {
+        const res = await publicSalonService.walkInCheckIn(slug, {
+          locationId: Number(effLocationId),
+          name: name.trim(),
+          phone,
+          birthday: dob || undefined,
+        });
+        const customer = toRow({
+          id: res.customerId,
+          orgId: activeOrgId,
+          locationId: effLocationId,
+          name: name.trim() || res.firstName,
+          phone,
+          tier: res.tier,
+        });
+        const savedCheckin = toRow({
+          id: res.checkInId,
+          orgId: activeOrgId,
+          locationId: effLocationId,
+          customerId: res.customerId,
+          phone,
+          status: "Approved",
+        });
+        setGuestRows((prev) => ({
+          ...prev,
+          customers: [customer, ...(prev.customers ?? []).filter((c) => String(c.id) !== String(customer.id))],
+          qrCheckins: [savedCheckin, ...(prev.qrCheckins ?? [])],
+        }));
+        setCustomerId(String(res.customerId));
+        setCheckedIn(customer);
+        setCheckinId(String(res.checkInId));
+        setRewardNotes(res.message);
+        const hasGame = res.scratchEligible || res.wheelEligible;
+        setStep(hasGame ? "reward" : "feedback");
+        toast.success("You are checked in!", { description: res.message });
+        return;
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Check-in failed");
+        return;
+      }
     }
 
     const store = { db: allRows, create, update };
@@ -449,11 +571,17 @@ export function WalkInTerminal({
       comment,
     };
     try {
-      if (publicMode) {
-        await feedbackService.insertPublic({
-          ...row,
-          orgId: Number(activeOrgId) || 0,
+      if (publicMode && slug) {
+        await publicSalonService.submitFeedback(slug, {
           locationId: Number(effLocationId) || 0,
+          customerId: customerId ? idNum(customerId) : 0,
+          customer: row.customer,
+          staff: row.staff,
+          outlet: row.outlet,
+          rating: Number(row.rating),
+          nps: Number(row.nps),
+          channel: row.channel,
+          comment: row.comment,
         });
       } else {
         await create("feedback", row, activeOrgId);
@@ -495,18 +623,35 @@ export function WalkInTerminal({
         ) : null}
       </div>
 
-      {publicMode && activeOrg.locations.length > 1 && step === "details" ? (
+      {publicMode && publicOutlets.length > 1 && step === "details" ? (
         <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <Label className="mb-1.5 flex items-center gap-1.5">
             <MapPin className="size-3.5" />
             Outlet
           </Label>
-          <Select value={String(pickedLocationId)} onValueChange={setPickedLocationId}>
+          <Select
+            value={String(pickedLocationId)}
+            onValueChange={(v) => {
+              setPickedLocationId(v);
+              if (publicMode && orgSlugProp) {
+                void navigate({
+                  to: "/$orgSlug/walk-in",
+                  params: { orgSlug: orgSlugProp },
+                  search: (prev) => ({
+                    ...prev,
+                    loc: Number(v) > 0 ? Number(v) : undefined,
+                    ref: prev.ref,
+                  }),
+                  replace: true,
+                });
+              }
+            }}
+          >
             <SelectTrigger>
               <SelectValue placeholder="Select outlet" />
             </SelectTrigger>
             <SelectContent>
-              {activeOrg.locations.map((loc) => (
+              {publicOutlets.map((loc) => (
                 <SelectItem key={String(loc.locationId)} value={String(loc.locationId)}>
                   {loc.name} · {loc.city}
                 </SelectItem>
@@ -537,7 +682,17 @@ export function WalkInTerminal({
           </div>
           <div>
             <Label className="mb-1.5">Full name</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" />
+            <Input
+              value={name}
+              onChange={(e) => {
+                nameTouchedRef.current = true;
+                setName(e.target.value);
+              }}
+              placeholder="Your name"
+            />
+            {lookupPending ? (
+              <p className="mt-1 text-xs text-muted-foreground">Looking up…</p>
+            ) : null}
           </div>
           <div>
             <Label className="mb-1.5">Date of birth</Label>
@@ -571,7 +726,7 @@ export function WalkInTerminal({
               className="sm:col-span-2"
               code={shareCode}
               salonName={outletName || activeOrg.name}
-              orgSlug={activeOrg.slug}
+              orgSlug={publicSlug(activeOrg)}
               locationId={effLocationId}
             />
           ) : null}
@@ -621,8 +776,11 @@ export function WalkInTerminal({
         <div className="rounded-xl border border-border bg-card p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="font-medium">{name}</p>
-              <p className="text-sm text-muted-foreground">{phone}</p>
+              <p className="font-medium">{name.trim() || "Guest"}</p>
+              <p className="text-sm text-muted-foreground">
+                Welcome, {name.trim() || "guest"}
+                {phone ? ` · ${phone}` : ""}
+              </p>
             </div>
             <Badge>Checked in</Badge>
           </div>
@@ -661,49 +819,74 @@ export function WalkInTerminal({
               <SpinWheel
                 segments={wheelSegments}
                 tierWeights={rewardDist.wheel}
+                guestMaxTier={guestTier}
                 availWithinDays={rewardDist.offerValidityDays}
                 onResult={(seg) => {
+                  void (async () => {
                   const guest =
                     checkedIn && String(checkedIn.id) === String(customerId)
                       ? checkedIn
                       : (allRows["customers"] ?? []).find((c) => String(c.id) === String(customerId));
-                  const store = {
-                    db: guest ? dbWithRow(allRows, "customers", guest) : allRows,
-                    create,
-                    update,
-                  };
-                  const result = processWheelSpinResult(store, {
-                    customerId,
-                    segment: seg,
-                    locationId: effLocationId,
-                    orgId: activeOrgId,
-                    programId: "LY-WHEEL",
-                    source: publicMode ? "public" : "qr",
-                    checkinId,
-                  });
-                  if (result.duplicate) {
+                  let labelShown = String(seg["label"] ?? "");
+                  if (publicMode && slug) {
+                    const api = await publicSalonService.recordWheelSpin(slug, {
+                      locationId: Number(effLocationId) || 0,
+                      customerId: idNum(customerId),
+                      segmentId: idNum(seg.id),
+                      checkinId: checkinId ? idNum(checkinId) : 0,
+                    });
+                    if (api.duplicate) {
+                      setWheelPrize(api.label);
+                      toast.message("Wheel already used today");
+                      return;
+                    }
+                    if (!api.ok) {
+                      toast.error(api.error ?? "Could not save spin");
+                      return;
+                    }
+                    labelShown = api.label;
+                    setWheelPrize(api.label);
+                  } else {
+                    const store = {
+                      db: guest ? dbWithRow(allRows, "customers", guest) : allRows,
+                      create,
+                      update,
+                    };
+                    const result = processWheelSpinResult(store, {
+                      customerId,
+                      segment: seg,
+                      locationId: effLocationId,
+                      orgId: activeOrgId,
+                      programId: "LY-WHEEL",
+                      source: publicMode ? "public" : "qr",
+                      checkinId,
+                    });
+                    if (result.duplicate) {
+                      setWheelPrize(result.label);
+                      toast.message("Wheel already used today");
+                      return;
+                    }
+                    if (!result.ok) {
+                      toast.error(result.error ?? "Could not save spin");
+                      return;
+                    }
+                    labelShown = result.label;
                     setWheelPrize(result.label);
-                    toast.message("Wheel already used today");
-                    return;
                   }
-                  if (!result.ok) {
-                    toast.error(result.error ?? "Could not save spin");
-                    return;
-                  }
-                  setWheelPrize(result.label);
-                  if (checkinId) {
+                  if (checkinId && labelShown) {
                     const mine = (allRows[QR_CHECKINS] ?? []).find((c) => String(c.id) === checkinId);
                     if (mine) {
                       update(QR_CHECKINS, checkinId, {
                         ...mine,
-                        rewardEarned: `${mine["rewardEarned"]} · Wheel: ${result.label}`,
+                        rewardEarned: `${mine["rewardEarned"]} · Wheel: ${labelShown}`,
                       });
                     }
                   }
                   setStep("feedback");
-                  toast.success(`You won: ${result.label}`, {
-                    description: offerAvailWithinMessage(rewardDist.offerValidityDays, result.label),
+                  toast.success(`You won: ${labelShown}`, {
+                    description: offerAvailWithinMessage(rewardDist.offerValidityDays, labelShown),
                   });
+                  })();
                 }}
               />
             </div>
@@ -747,10 +930,38 @@ export function WalkInTerminal({
                 availWithinDays={rewardDist.offerValidityDays}
                 onBegin={() => {
                   if (scratchStarted && scratchPrize) return scratchPrize;
-                  const prize = selectScratchPrize(scratchPrizes, rewardDist.scratch);
+                  const prize = selectScratchPrize(scratchPrizes, rewardDist.scratch, guestTier);
                   if (!prize) {
                     toast.error("No scratch prizes configured");
                     return null;
+                  }
+                  if (publicMode && slug) {
+                    void publicSalonService
+                      .recordScratchPlay(slug, {
+                        locationId: Number(effLocationId) || 0,
+                        customerId: idNum(customerId),
+                        prizeId: idNum(prize.id),
+                        checkinId: checkinId ? idNum(checkinId) : 0,
+                      })
+                      .then((api) => {
+                        if (api.duplicate) {
+                          setScratchPrize(api.label);
+                          setScratchStarted(true);
+                          setStep("feedback");
+                          toast.message("Already scratched today");
+                          return api.label;
+                        }
+                        if (!api.ok) {
+                          toast.error(api.error ?? "Could not save scratch card");
+                          return null;
+                        }
+                        setScratchPrize(api.label);
+                        setScratchStarted(true);
+                        setStep("feedback");
+                        toast.success(`You won: ${api.label}`);
+                        return api.label;
+                      });
+                    return prize.label ? String(prize.label) : null;
                   }
                   const guest =
                     checkedIn && String(checkedIn.id) === String(customerId)
@@ -891,6 +1102,33 @@ export function WalkInTerminal({
       ) : null}
     </div>
   );
+
+  if (publicMode && (bootLoading || (!bootDb && !bootError))) {
+    const bootName = String(bootDb?.organizations?.[0]?.["name"] ?? "").trim();
+    const slugLabel = orgSlugProp
+      ? orgSlugProp.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+      : "";
+    const salonLabel = bootName || slugLabel || "Salon";
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <p className="text-sm text-muted-foreground">Loading walk-in check-in for {salonLabel}…</p>
+      </div>
+    );
+  }
+
+  if (publicMode && bootError && !bootDb && !bootLoading) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background px-4">
+        <div className="max-w-md text-center">
+          <p className="text-sm font-medium text-foreground">This page didn&apos;t load</p>
+          <p className="mt-2 text-xs text-muted-foreground">{bootError}</p>
+        </div>
+        <Button type="button" size="sm" onClick={() => void reloadBootstrap()}>
+          Try again
+        </Button>
+      </div>
+    );
+  }
 
   if (!publicMode) {
     return content;

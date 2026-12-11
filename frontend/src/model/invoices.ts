@@ -10,6 +10,10 @@ export class InvoiceRes {
   items: string = "";
   subtotal: number = 0;
   discount: number = 0;
+  membershipDiscount: number = 0;
+  couponDiscount: number = 0;
+  rewardDiscount: number = 0;
+  pointsValue: number = 0;
   gstRate: number = 0;
   tax: number = 0;
   total: number = 0;
@@ -32,6 +36,10 @@ export class CreateInvoiceReq {
   items: string = "";
   subtotal: number = 0;
   discount: number = 0;
+  membershipDiscount: number = 0;
+  couponDiscount: number = 0;
+  rewardDiscount: number = 0;
+  pointsValue: number = 0;
   gstRate: number = 0;
   tax: number = 0;
   total: number = 0;
@@ -53,6 +61,10 @@ export class UpdateInvoiceReq {
   items: string = "";
   subtotal: number = 0;
   discount: number = 0;
+  membershipDiscount: number = 0;
+  couponDiscount: number = 0;
+  rewardDiscount: number = 0;
+  pointsValue: number = 0;
   gstRate: number = 0;
   tax: number = 0;
   total: number = 0;
@@ -133,6 +145,7 @@ export class InvoiceQuoteReq {
   rewards: InvoiceRewardRefs = new InvoiceRewardRefs();
   couponCodes: string[] = [];
   outletName: string = "";
+  clientRequestId: string = "";
 }
 
 export class InvoiceQuoteRes {

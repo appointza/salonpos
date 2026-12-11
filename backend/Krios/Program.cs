@@ -71,7 +71,10 @@ namespace Krios
             builder.Logging.AddConsole();
             builder.Logging.AddLog4Net("log4net.config");
 
-            builder.Services.AddControllers().AddJsonOptions(jsonOptions =>
+            builder.Services.AddControllers(options =>
+            {
+                options.Filters.Add<TenantActionFilter>();
+            }).AddJsonOptions(jsonOptions =>
             {
                 jsonOptions.JsonSerializerOptions.PropertyNamingPolicy = null;
                 jsonOptions.JsonSerializerOptions.Converters.Add(new NullableDateTimeJsonConverter());
@@ -132,6 +135,7 @@ namespace Krios
             app.UseSwagger();
             app.UseSwaggerUI();
             app.UseMiddleware<ErrorHandlerMiddleware>();
+            app.UseMiddleware<KriosAuthMiddleware>();
             app.UseDefaultFiles();
             app.UseStaticFiles();
             app.UseRouting();

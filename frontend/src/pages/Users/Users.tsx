@@ -7,7 +7,7 @@ import { cleanEmail, cleanPassword } from "@/utils/credentials";
 
 const DUMMY_PASSWORD = "Welcome1";
 
-const title = "Users & Roles — Luxe Salon CRM";
+const title = "Users & Roles";
 const description = "Assign workspace users to roles defined under Roles & permissions.";
 
 const usersModule: ModuleDef = {

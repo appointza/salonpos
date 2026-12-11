@@ -12,6 +12,8 @@
     "generate:api": "node scripts/generate-api-services.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "perf:cold": "node scripts/cold-load-perf.mjs",
     "build:mobile": "vite build --outDir dist --emptyOutDir",
     "cap:sync": "npm run build:mobile && npx cap sync",
     "cap:android": "npm run cap:sync && npx cap open android",
@@ -103,6 +105,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.56.1",
     "vite": "8.1.5",
-    "vitest": "^3.2.7"
+    "vitest": "^3.2.7",
+    "@playwright/test": "^1.51.0"
   }
 }

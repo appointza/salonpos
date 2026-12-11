@@ -4,7 +4,7 @@ import { StylistDashboard } from "@/components/dashboards/StylistDashboard";
 import { SuperAdminDashboard } from "@/components/dashboards/SuperAdminDashboard";
 import { useAuth } from "@/hooks/useAuth";
 
-const title = "Dashboard — Luxe Salon CRM";
+const title = "Dashboard";
 const description = "Role-specific workspace home: owner, front desk, stylist or platform.";
 
 export function Dashboard() {

@@ -10,7 +10,6 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: "https",
     iosScheme: "https",
-    hostname: "kriosapp.com",
     allowNavigation: ["kriosapp.com", "*.kriosapp.com"],
   },
   plugins: {

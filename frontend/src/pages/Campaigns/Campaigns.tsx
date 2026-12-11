@@ -13,7 +13,7 @@ import { useCollection, type Row } from "@/store";
 import { useTenant } from "@/tenant";
 import { fillTemplate, useWhatsAppSender, WHATSAPP_TEMPLATES } from "@/pages/Campaigns/whatsapp";
 
-const title = "Marketing Campaigns — Luxe Salon CRM";
+const title = "Marketing Campaigns";
 const description = "Build WhatsApp templates, target customer segments and track message delivery.";
 
 const TABS = [

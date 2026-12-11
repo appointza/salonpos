@@ -12,6 +12,7 @@ import { emitBusinessEvent } from "@/pages/Pos/business/event-bus";
 import type { BusinessStore, SaleCommand, SaleResult, TenantCtx } from "@/pages/Pos/business/types";
 import { completeAppointment } from "@/pages/Pos/business/appointment-service";
 import { normalizeInvoicePrefix, parseBillSettings } from "@/pages/Settings/bill-settings";
+import { readTierThresholds, resolveVisitBasedTier } from "@/pages/PrizeWheel/reward-distribution";
 
 export type StockOps = {
   assertCanIssue: (lines: BillLine[]) => string | null;
@@ -261,12 +262,20 @@ export function completeSale(
   }
 
   const visitCount = Number(customer["totalVisits"] ?? customer["visits"] ?? 0) + 1;
+  const lifetimeValue = Number(customer["lifetimeValue"] ?? 0) + Math.round(quote.total);
+  const orgRow = (store.db["organizations"] ?? []).find((o) => String(o["orgId"]) === String(tenant.orgId));
+  const nextTier = resolveVisitBasedTier(
+    visitCount,
+    lifetimeValue,
+    readTierThresholds(orgRow),
+  );
   store.update("customers", String(customer.id), {
     ...customer,
     lastVisit: today,
     totalVisits: visitCount,
     visits: visitCount,
-    lifetimeValue: Number(customer["lifetimeValue"] ?? 0) + Math.round(quote.total),
+    lifetimeValue,
+    tier: nextTier,
   });
 
   if (appointmentId) {

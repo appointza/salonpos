@@ -24,7 +24,7 @@ import { useListView } from "@/list-view";
 import { useCollection, useData, type Row } from "@/store";
 import { useTenant } from "@/tenant";
 
-const title = "QR Offers — Luxe Salon CRM";
+const title = "QR Offers";
 const description = "Birthday, welcome and tier offers shown after customer check-in.";
 
 export function OffersPage() {
@@ -82,6 +82,13 @@ export function OffersPage() {
         <TabsContent value="schemes" className="mt-4">
           <CrudPage
             hideTitle
+            filterRow={(row) => {
+              if (!String(row["title"] ?? "").trim()) return false;
+              const amt = Number(row["value"] ?? row["offerValue"] ?? 0);
+              const type = String(row["offerType"] ?? "");
+              if (amt > 0) return true;
+              return type === "Free service" || type === "Free item";
+            }}
             extraToolbar={() =>
               offerRows.length > 0 ? (
                 <Button size="sm" variant="outline" onClick={() => setIssueOfferId(String(offerRows[0]?.id ?? ""))}>
@@ -154,6 +161,15 @@ export function OffersPage() {
                   single
                 />
               );
+            }}
+            validate={(row) => {
+              if (!String(row["title"] ?? "").trim()) return "Offer title is required.";
+              const type = String(row["offerType"] ?? "");
+              const value = Number(row["value"] ?? row["offerValue"] ?? 0);
+              if ((type === "% off" || type === "Flat off") && (!Number.isFinite(value) || value <= 0)) {
+                return "Enter a discount amount for this offer type.";
+              }
+              return null;
             }}
           />
         </TabsContent>

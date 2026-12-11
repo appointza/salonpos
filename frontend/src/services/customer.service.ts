@@ -31,6 +31,11 @@ export class CustomerService extends KriosBaseService<CustomerRes> {
       publicGuest,
     );
   }
+
+  async getById(id: number): Promise<CustomerRes | null> {
+    const resp = await this.http.get<{ item?: CustomerRes }>(`${this.apiPath(String(id))}`);
+    return resp?.item ?? null;
+  }
 }
 
 export const customerService = new CustomerService();

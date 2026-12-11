@@ -1,6 +1,7 @@
 using Krios.Models;
 using Krios.Models.Krios;
 using Krios.Services.Krios;
+using Krios.Utils;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Krios.Controllers.Krios
@@ -16,6 +17,18 @@ namespace Krios.Controllers.Krios
         {
             this.logger = logger;
             this.customerService = customerService;
+        }
+
+        [HttpGet("{id:long}")]
+        public async Task<ActionResult<ActionRes<Customer>>> Get(long id, [FromServices] TenantScope tenant)
+        {
+            var orgId = tenant.EffectiveOrgId;
+            if (orgId <= 0)
+                return Unauthorized(new ActionRes<Customer> { item = null });
+            var customer = await customerService.GetById(id, orgId);
+            if (customer == null)
+                return NotFound(new ActionRes<Customer> { item = null });
+            return Ok(new ActionRes<Customer> { item = customer });
         }
 
         [HttpGet("Entity")]

@@ -58,6 +58,7 @@ export class AxiosHelperUtils {
     url: string,
     skipAuthorization = false,
     headers: RawAxiosRequestHeaders | AxiosHeaders = {},
+    signal?: AbortSignal,
   ) {
     headers = this.createAuthorizationHeader(headers, skipAuthorization);
     const cached = readEtagCache(url);
@@ -66,7 +67,7 @@ export class AxiosHelperUtils {
       setHeader(headers, "If-None-Match", cached.Etag);
     }
 
-    const response = await axiosInstance.get<T>(url, { headers, validateStatus: (s) => s < 500 });
+    const response = await axiosInstance.get<T>(url, { headers, signal, validateStatus: (s) => s < 500 });
 
     if (response.status === 304 && cached) {
       return cached.Data as T;

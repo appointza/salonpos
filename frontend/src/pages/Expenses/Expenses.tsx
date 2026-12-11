@@ -5,7 +5,7 @@ import { CrudPage, type ModuleDef } from "@/components/CrudPage";
 import { StockFlowNote } from "@/components/StockFlowNote";
 import { skuName, useStockService } from "@/pages/Inventory/stock";
 
-const title = "Expenses — Luxe Salon CRM";
+const title = "Expenses";
 const description = "Approved product purchases post a Purchase movement. Other categories never touch stock.";
 const NONE = "__none__";
 
@@ -92,6 +92,8 @@ export function Page() {
           );
         }}
         validate={(row) => {
+          if (!String(row["category"] ?? "").trim()) return "Pick a category.";
+          if (!(Number(row["amount"]) > 0)) return "Enter an amount greater than zero.";
           if (String(row["category"]) !== "Purchase" || String(row["status"]) !== "Approved") return null;
           if (String(row["stockPosted"]) === "Yes") return null;
           if (!row["skuId"]) return "Pick the product this purchase received";

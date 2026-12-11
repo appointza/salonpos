@@ -3,7 +3,7 @@ import { GoogleReviewsPanel } from "@/components/GoogleReviewsPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/useAuth";
 
-const title = "Feedback — Luxe Salon CRM";
+const title = "Feedback";
 const description = "Track service ratings, NPS scores and the service-recovery pipeline.";
 
 const feedbackModule: ModuleDef = {
@@ -52,6 +52,11 @@ export function Page() {
             canCreate={!isStylist}
             canDelete={!isStylist}
             canEdit={!isStylist}
+            validate={(row) =>
+              String(row["customer"] ?? "").trim() && Number(row["rating"] ?? 0) > 0
+                ? null
+                : "Customer and rating are required."
+            }
           />
         </TabsContent>
         <TabsContent value="google" className="mt-6">

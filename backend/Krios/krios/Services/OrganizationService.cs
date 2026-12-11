@@ -1,5 +1,6 @@
 using Krios.Models.Krios;
 using Krios.Utils;
+using Microsoft.Extensions.Caching.Memory;
 using System.Data.Common;
 using DbCommand = System.Data.Common.DbCommand;
 
@@ -11,18 +12,24 @@ namespace Krios.Services.Krios
         private readonly IQueryBuilderProvider querybuilderprovider;
         private readonly RequestState requeststate;
         private readonly AssetService assetService;
+        private readonly IMemoryCache memoryCache;
+        private readonly LocationService locationService;
         private static bool logoColumnReady;
 
         public OrganizationService(
             IDbProvider dbprovider,
             IQueryBuilderProvider querybuilderprovider,
             RequestState requeststate,
-            AssetService assetService)
+            AssetService assetService,
+            IMemoryCache memoryCache,
+            LocationService locationService)
         {
             this.dbprovider = dbprovider;
             this.querybuilderprovider = querybuilderprovider;
             this.requeststate = requeststate;
             this.assetService = assetService;
+            this.memoryCache = memoryCache;
+            this.locationService = locationService;
         }
 
         public async Task<List<Organization>> Select(OrganizationSelectReq req)
@@ -45,7 +52,7 @@ namespace Krios.Services.Krios
                     status, createdby, createdon, updatedby, updatedon,
                     ""earnUnitRupees"", ""pointsPerUnit"", ""loyaltyMinSpend"",
                     ""rewardWheelWeights"", ""rewardScratchWeights"", ""rewardCustomerTierWeights"",
-                    ""publicBookingShowPrizeWheel"", ""publicBookingShowScratchCard"", ""bookingRules"", ""referralRules"", ""growthClaimPool"", ""billSettings""
+                    ""publicBookingShowPrizeWheel"", ""publicBookingShowScratchCard"", ""walkInRewardMode"", ""bookingRules"", ""referralRules"", ""growthClaimPool"", ""billSettings""
                 FROM organizations
             ";
 
@@ -100,7 +107,7 @@ namespace Krios.Services.Krios
                     status, createdby, createdon, updatedby, updatedon,
                     ""earnUnitRupees"", ""pointsPerUnit"", ""loyaltyMinSpend"",
                     ""rewardWheelWeights"", ""rewardScratchWeights"", ""rewardCustomerTierWeights"",
-                    ""publicBookingShowPrizeWheel"", ""publicBookingShowScratchCard"", ""bookingRules"", ""referralRules"", ""growthClaimPool"", ""billSettings""
+                    ""publicBookingShowPrizeWheel"", ""publicBookingShowScratchCard"", ""walkInRewardMode"", ""bookingRules"", ""referralRules"", ""growthClaimPool"", ""billSettings""
                 )
                 VALUES (
                     @orgId, @locationId, @name, @slug, @domain, @website,
@@ -110,7 +117,7 @@ namespace Krios.Services.Krios
                     @status, @createdby, @createdon, @updatedby, @updatedon,
                     @earnUnitRupees, @pointsPerUnit, @loyaltyMinSpend,
                     @rewardWheelWeights, @rewardScratchWeights, @rewardCustomerTierWeights,
-                    @publicBookingShowPrizeWheel, @publicBookingShowScratchCard, @bookingRules, @referralRules, @growthClaimPool, @billSettings
+                    @publicBookingShowPrizeWheel, @publicBookingShowScratchCard, @walkInRewardMode, @bookingRules, @referralRules, @growthClaimPool, @billSettings
                 )
                 RETURNING id;
             ";
@@ -162,6 +169,8 @@ namespace Krios.Services.Krios
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
             await UpdateTransaction(db, org);
+            var orgKey = org.orgId > 0 ? org.orgId : org.id;
+            await PublicBootstrapCache.EvictForOrgAsync(memoryCache, locationService, orgKey, org.slug);
             return org;
         }
 
@@ -200,6 +209,7 @@ namespace Krios.Services.Krios
                     ""rewardCustomerTierWeights"" = @rewardCustomerTierWeights,
                     ""publicBookingShowPrizeWheel"" = @publicBookingShowPrizeWheel,
                     ""publicBookingShowScratchCard"" = @publicBookingShowScratchCard,
+                    ""walkInRewardMode"" = @walkInRewardMode,
                     ""bookingRules"" = @bookingRules,
                     ""referralRules"" = @referralRules,
                     ""growthClaimPool"" = @growthClaimPool,
@@ -276,6 +286,7 @@ namespace Krios.Services.Krios
                 rewardCustomerTierWeights = reader["rewardCustomerTierWeights"]?.ToString() ?? "",
                 publicBookingShowPrizeWheel = reader["publicBookingShowPrizeWheel"]?.ToString() ?? "",
                 publicBookingShowScratchCard = reader["publicBookingShowScratchCard"]?.ToString() ?? "",
+                walkInRewardMode = reader["walkInRewardMode"]?.ToString() ?? "",
                 bookingRules = ReadString(reader, "bookingRules"),
                 referralRules = ReadString(reader, "referralRules"),
                 growthClaimPool = ReadString(reader, "growthClaimPool"),
@@ -319,6 +330,7 @@ namespace Krios.Services.Krios
             db.AddParameter(cmd, "rewardCustomerTierWeights", DbTypes.Types.String).Value = org.rewardCustomerTierWeights ?? "";
             db.AddParameter(cmd, "publicBookingShowPrizeWheel", DbTypes.Types.String).Value = org.publicBookingShowPrizeWheel ?? "";
             db.AddParameter(cmd, "publicBookingShowScratchCard", DbTypes.Types.String).Value = org.publicBookingShowScratchCard ?? "";
+            db.AddParameter(cmd, "walkInRewardMode", DbTypes.Types.String).Value = org.walkInRewardMode ?? "";
             db.AddParameter(cmd, "bookingRules", DbTypes.Types.String).Value = org.bookingRules ?? "";
             db.AddParameter(cmd, "referralRules", DbTypes.Types.String).Value = org.referralRules ?? "";
             db.AddParameter(cmd, "growthClaimPool", DbTypes.Types.String).Value = org.growthClaimPool ?? "";
@@ -332,6 +344,8 @@ namespace Krios.Services.Krios
             await db.ExecuteNonQuery(cmd);
             var bill = db.GetCommand(@"ALTER TABLE organizations ADD COLUMN IF NOT EXISTS ""billSettings"" TEXT;");
             await db.ExecuteNonQuery(bill);
+            var walkIn = db.GetCommand(@"ALTER TABLE organizations ADD COLUMN IF NOT EXISTS ""walkInRewardMode"" text DEFAULT '';");
+            await db.ExecuteNonQuery(walkIn);
             logoColumnReady = true;
         }
 

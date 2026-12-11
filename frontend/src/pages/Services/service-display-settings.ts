@@ -13,7 +13,7 @@ const STORAGE_KEY = "krios-service-display-settings";
 const ORG_FIELD = "serviceDisplaySettings";
 
 export function defaultServiceDisplaySettings(): ServiceDisplaySettings {
-  return { markupPct: 10 };
+  return { markupPct: 0 };
 }
 
 function readAllStored(): Record<string, ServiceDisplaySettings> {

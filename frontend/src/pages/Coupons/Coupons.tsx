@@ -1,4 +1,6 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const ISSUED_PAGE_SIZE = 50;
 import { Link, Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import { Eye, Gift, Pencil, Plus, Search, TicketPercent, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,13 +46,13 @@ import {
   hasCodePoolConfigured,
   poolCodesForCoupon,
   shouldGenerateCodePool,
-  syncCouponCodePool,
 } from "@/pages/Coupons/coupon-code-pool";
 import { issueVoucher } from "@/pages/Coupons/voucher-local";
 import { useCollection, useData, type Row } from "@/store";
 import { toRow } from "@/entity-row";
 import { voucherService } from "@/services/voucher.service";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useBillSettings } from "@/pages/Settings/bill-settings";
 import { useTenant } from "@/tenant";
 import { usePermissions } from "@/pages/Roles/permissions";
 import { useAuth } from "@/hooks/useAuth";
@@ -65,12 +67,37 @@ export function CouponsLayout() {
   return <CouponsPage />;
 }
 
-const STATUS_FILTERS: Array<"All" | LoyaltyCouponStatus> = ["All", "Active", "Redeemed", "Expired"];
+const STATUS_FILTERS: Array<"All" | LoyaltyCouponStatus | "PendingActive"> = [
+  "All",
+  "PendingActive",
+  "Redeemed",
+  "Expired",
+];
 
 function statusVariant(status: LoyaltyCouponStatus) {
   if (status === "Redeemed") return "outline" as const;
   if (status === "Expired") return "destructive" as const;
   return "secondary" as const;
+}
+
+function issuedStatusLabel(c: LoyaltyCoupon) {
+  if (c.status === "Redeemed") return "Redeemed";
+  return c.status;
+}
+
+function IssuedInvoiceCell({ coupon }: { coupon: LoyaltyCoupon }) {
+  if (coupon.status !== "Redeemed") return <span className="text-muted-foreground">—</span>;
+  const inv = coupon.redeemedAt?.replace(/^Invoice\s+/i, "").trim();
+  if (!inv) return <span className="text-muted-foreground">—</span>;
+  const id = coupon.redeemedInvoiceId;
+  if (id) {
+    return (
+      <Link to="/invoices/$invoiceId" params={{ invoiceId: id }} className="font-mono text-xs font-medium text-primary hover:underline">
+        {inv}
+      </Link>
+    );
+  }
+  return <span className="font-mono text-xs">{inv}</span>;
 }
 
 function CouponsPage() {
@@ -79,39 +106,28 @@ function CouponsPage() {
   const { user } = useAuth();
   const { canEditHere } = usePermissions();
   const allowMutate = user?.role === "SUPER_ADMIN" || canEditHere;
-  const { rows, create, update, remove } = useCollection(COUPONS_COLLECTION);
+  const { rows, create, update, remove } = useCollection(COUPONS_COLLECTION, { refetchOnMount: true });
   const { rows: customers } = useCollection("customers");
   const { allRows, create: createRow, update: updateRow, reloadCollections } = useData();
-  const { view } = useListView();
-  const backfilled = useRef(false);
+  const { settings: billSettings } = useBillSettings();
 
   useEffect(() => {
-    if (backfilled.current) return;
-    if (!("coupons" in allRows) || !("vouchers" in allRows)) return;
-    const schemes = (allRows[COUPONS_COLLECTION] ?? []).filter(
-      (row) => shouldGenerateCodePool(row) && poolCodesForCoupon(allRows, row.id).length === 0,
-    );
-    if (schemes.length === 0) return;
-    backfilled.current = true;
-    void (async () => {
-      for (const row of schemes) {
-        await syncCouponCodePool({ db: allRows, create: createRow }, row);
-      }
-      await reloadCollections(["vouchers"]);
-    })();
-  }, [allRows, createRow, reloadCollections]);
-
+    void reloadCollections(["customers"]);
+  }, [reloadCollections]);
+  const { view } = useListView();
   const [tab, setTab] = useState("manage");
   const [query, setQuery] = useState("");
   const [issuedQuery, setIssuedQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"All" | LoyaltyCouponStatus>("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | LoyaltyCouponStatus | "PendingActive">("All");
   const [editing, setEditing] = useState<Row | null>(null);
   const [isNew, setIsNew] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [issueSchemeId, setIssueSchemeId] = useState<string | null>(null);
   const [issueCustomerId, setIssueCustomerId] = useState("");
+  const [issuedShowCount, setIssuedShowCount] = useState(ISSUED_PAGE_SIZE);
 
-  const locName = (id: string) => org.locations.find((l) => l.locationId === id)?.name ?? id;
+  const locName = (id: string) =>
+    org.locations.find((l) => String(l.locationId) === String(id))?.name ?? (id ? id : "—");
 
   const definitions = useMemo(
     () => listCouponDefinitions(allRows, { orgId: org.orgId, locationId }),
@@ -131,16 +147,25 @@ function CouponsPage() {
     );
   }, [schemeDefs, query]);
 
-  const issued = useMemo(
-    () => listLoyaltyCoupons(allRows, { orgId: org.orgId, locationId }),
-    [allRows, org.orgId, locationId],
+  const issuedDb = useMemo(
+    () => ({
+      ...allRows,
+      customers: customers.length > 0 ? customers : (allRows["customers"] ?? []),
+    }),
+    [allRows, customers],
   );
 
-  const filteredIssued = useMemo(() => {
+  const issued = useMemo(
+    () => listLoyaltyCoupons(issuedDb, { orgId: org.orgId, locationId, billSettings }),
+    [issuedDb, org.orgId, locationId, billSettings],
+  );
+
+  const filteredIssuedAll = useMemo(() => {
     const q = issuedQuery.trim().toLowerCase();
     const outletName = (id: string) => org.locations.find((l) => l.locationId === id)?.name ?? id;
     return issued.filter((c) => {
-      if (statusFilter !== "All" && c.status !== statusFilter) return false;
+      if (statusFilter === "PendingActive" && c.status !== "Pending" && c.status !== "Active") return false;
+      if (statusFilter !== "All" && statusFilter !== "PendingActive" && c.status !== statusFilter) return false;
       if (!q) return true;
       return [c.code, c.customerName, c.title, c.detail, c.type, outletName(c.locationId)]
         .join(" ")
@@ -149,11 +174,17 @@ function CouponsPage() {
     });
   }, [issued, issuedQuery, statusFilter, org.locations]);
 
+  const filteredIssued = useMemo(
+    () => filteredIssuedAll.slice(0, issuedShowCount),
+    [filteredIssuedAll, issuedShowCount],
+  );
+
   const stats = useMemo(
     () => ({
       definitions: filteredDefs.filter((c) => c.status === "Active").length,
       issued: issued.length,
-      active: issued.filter((c) => c.status === "Active").length,
+      active: issued.filter((c) => c.status === "Active" || c.status === "Pending").length,
+      pending: issued.filter((c) => c.status === "Pending").length,
       redeemed: issued.filter((c) => c.status === "Redeemed").length,
     }),
     [filteredDefs, issued],
@@ -181,6 +212,15 @@ function CouponsPage() {
     if (!String(editing["title"] ?? "").trim()) {
       return void toast.error("Coupon name is required");
     }
+    const start = String(editing["validityStart"] ?? "").slice(0, 10);
+    const end = String(editing["validityEnd"] ?? "").slice(0, 10);
+    const today = new Date().toISOString().slice(0, 10);
+    if (start && end && end < start) {
+      return void toast.error("Coupon end date must be on or after the start date.");
+    }
+    if (end && end < today && String(editing["status"] ?? "Draft") !== "Inactive") {
+      return void toast.error("Coupon end date is in the past — set a future end date or mark Inactive.");
+    }
     const qty = Math.max(0, Math.floor(Number(editing["couponQuantity"] ?? editing["totalUsageLimit"] ?? 0)));
     const payload = {
       ...editing,
@@ -203,14 +243,6 @@ function CouponsPage() {
 
     const savedId = String(saved.id);
     if (shouldGenerateCodePool(saved)) {
-      let voucherRows: Row[] = allRows["vouchers"] ?? [];
-      try {
-        const items = await voucherService.select({ orgId: Number(saved["orgId"]) || Number(org.orgId) });
-        voucherRows = (items ?? []).map((item) => toRow(item as Record<string, unknown>));
-      } catch {
-        await reloadCollections(["vouchers"]);
-      }
-      await syncCouponCodePool({ db: { ...allRows, vouchers: voucherRows }, create: createRow }, saved);
       await reloadCollections(["vouchers"]);
       toast.success(`Coupon saved · ${qty || "unique"} codes`, {
         description: "Redeem a pool code at POS. Unused codes stay in the scheme list, not under Issued.",
@@ -248,7 +280,7 @@ function CouponsPage() {
         <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
           <StatCard icon={TicketPercent} label="Active codes" value={String(stats.definitions)} />
           <StatCard icon={Gift} label="Issued total" value={String(stats.issued)} />
-          <StatCard icon={Gift} label="Active issued" value={String(stats.active)} />
+          <StatCard icon={Gift} label="Pending / active" value={String(stats.active)} />
           <StatCard icon={TicketPercent} label="Redeemed" value={String(stats.redeemed)} />
         </div>
 
@@ -465,14 +497,20 @@ function CouponsPage() {
                       variant={statusFilter === s ? "default" : "ghost"}
                       onClick={() => setStatusFilter(s)}
                     >
-                      {s}
+                      {s === "PendingActive" ? "Pending / Active" : s}
                     </Button>
                   ))}
                 </div>
                 <p className="text-xs tracking-wide text-muted-foreground uppercase">
-                  {filteredIssued.length} of {issued.length} · {view === "card" ? "Card" : "Table"}
+                  {filteredIssued.length} of {filteredIssuedAll.length} · {view === "card" ? "Card" : "Table"}
                 </p>
               </div>
+
+              {filteredIssuedAll.length > issuedShowCount ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setIssuedShowCount((n) => n + ISSUED_PAGE_SIZE)}>
+                  Load more ({filteredIssuedAll.length - issuedShowCount} remaining)
+                </Button>
+              ) : null}
 
               {filteredIssued.length === 0 ? (
                 <p className="p-8 text-center text-sm text-muted-foreground">
@@ -496,6 +534,7 @@ function CouponsPage() {
                         <TableHead>Reward</TableHead>
                         <TableHead>Outlet</TableHead>
                         <TableHead>Issued</TableHead>
+                        <TableHead>Invoice</TableHead>
                         <TableHead>Status</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -515,7 +554,10 @@ function CouponsPage() {
                           <TableCell className="text-sm text-muted-foreground">{locName(c.locationId)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{c.issuedAt || "—"}</TableCell>
                           <TableCell>
-                            <Badge variant={statusVariant(c.status)}>{c.status}</Badge>
+                            <IssuedInvoiceCell coupon={c} />
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={statusVariant(c.status)}>{issuedStatusLabel(c)}</Badge>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -649,7 +691,7 @@ function IssuedCouponCard({ coupon, outlet }: { coupon: LoyaltyCoupon; outlet: s
     <article className="rounded-xl border border-dashed border-primary/30 bg-gradient-to-br from-card to-primary/5 p-4">
       <div className="flex items-start justify-between gap-2">
         <Badge variant="outline">{coupon.type}</Badge>
-        <Badge variant={statusVariant(coupon.status)}>{coupon.status}</Badge>
+        <Badge variant={statusVariant(coupon.status)}>{issuedStatusLabel(coupon)}</Badge>
       </div>
       <p className="font-display mt-3 text-lg font-semibold">{coupon.title}</p>
       <p className="text-sm text-muted-foreground">{coupon.detail}</p>
@@ -659,7 +701,12 @@ function IssuedCouponCard({ coupon, outlet }: { coupon: LoyaltyCoupon; outlet: s
         <p><span className="text-muted-foreground">Outlet · </span>{outlet}</p>
         <p className="text-xs text-muted-foreground">
           Issued {coupon.issuedAt || "—"}
-          {coupon.redeemedAt ? ` · Redeemed ${coupon.redeemedAt}` : ""}
+          {coupon.status === "Redeemed" ? (
+            <>
+              {" · Invoice "}
+              <IssuedInvoiceCell coupon={coupon} />
+            </>
+          ) : null}
         </p>
       </div>
     </article>

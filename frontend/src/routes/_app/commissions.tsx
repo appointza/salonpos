@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/Commissions/Commissions";
 
-const title = "Commission Ledger — Luxe Salon CRM";
+const title = "Commission Ledger";
 const description = "Commissions are generated from POS invoices, not typed independently.";
 
 export const Route = createFileRoute("/_app/commissions")({

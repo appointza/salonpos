@@ -5,10 +5,11 @@ const title = "Book online — Salon booking page";
 const description = "Public salon booking page: pick a location, service and stylist, then confirm your appointment online.";
 
 import { parseReferralSearch } from "@/pages/Loyalty/referral-share-url";
+import { parseLocationSearchParam } from "@/pages/Book/parse-loc-search";
 
 export const Route = createFileRoute("/$orgSlug/")({
   validateSearch: (search: Record<string, unknown>) => ({
-    loc: typeof search.loc === "string" ? search.loc : undefined,
+    loc: parseLocationSearchParam(search.loc),
     ref: parseReferralSearch(search),
   }),
   head: ({ params }) => ({

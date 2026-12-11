@@ -19,6 +19,20 @@ import type { UserLoginRes } from "@/model/users";
 
 type Step = "identify" | "org-password" | "org-change-password" | "customer-password" | "customer-setup";
 
+function workspaceLoginEmail(profile: AuthIdentifyRes | null, identifier: string): string {
+  const fromProfile = cleanEmail(profile?.email || "");
+  if (fromProfile) return fromProfile;
+  const raw = cleanIdentifier(identifier);
+  return raw.includes("@") ? cleanEmail(raw) : "";
+}
+
+function workspaceLoginPhone(profile: AuthIdentifyRes | null, identifier: string): string {
+  const fromProfile = profile?.phone ? normalizePhone(profile.phone) : "";
+  if (fromProfile) return fromProfile;
+  const raw = cleanIdentifier(identifier);
+  return raw.includes("@") ? "" : normalizePhone(raw);
+}
+
 export function LoginPage() {
   const { signIn } = useAuth();
   const { signIn: signInCustomer } = useCustomerSession();
@@ -43,9 +57,13 @@ export function LoginPage() {
     setBusy(true);
     try {
       const res = await authService.identify({ identifier: raw });
+      if (!res) {
+        toast.error("Could not look up this account");
+        return;
+      }
       setProfile(res);
 
-      if (res.accountType === "organization") {
+      if (res?.accountType === "organization") {
         if (!res.hasPassword) {
           toast.error("This workspace account has no password yet. Contact your admin.");
           return;
@@ -54,7 +72,7 @@ export function LoginPage() {
         return;
       }
 
-      if (res.accountType === "customer") {
+      if (res?.accountType === "customer") {
         setName(res.name || "");
         if (res.hasPassword) {
           setStep("customer-password");
@@ -99,14 +117,15 @@ export function LoginPage() {
 
   async function loginOrganization(e: React.FormEvent) {
     e.preventDefault();
-    const email = cleanEmail(profile?.email || "");
+    const email = workspaceLoginEmail(profile, identifier);
+    const phone = workspaceLoginPhone(profile, identifier);
     const pwd = cleanPassword(password);
-    if (!email) return void toast.error("Missing workspace email");
+    if (!email && !phone) return void toast.error("Could not resolve this workspace account. Try your business email.");
     if (pwd.length < 4) return void toast.error("Enter your password");
 
     setBusy(true);
     try {
-      const res = await authService.loginOrganization({ email, password: pwd });
+      const res = await authService.loginOrganization({ email, phone, password: pwd });
       if (res.mustChangePassword) {
         setStep("org-change-password");
         setConfirmPassword("");
@@ -123,7 +142,7 @@ export function LoginPage() {
 
   async function changeOrgPassword(e: React.FormEvent) {
     e.preventDefault();
-    const email = cleanEmail(profile?.email || "");
+    const email = workspaceLoginEmail(profile, identifier);
     const currentPwd = cleanPassword(password);
     const newPwd = cleanPassword(confirmPassword);
     if (!email) return void toast.error("Missing workspace email");
@@ -270,17 +289,11 @@ export function LoginPage() {
 
               {isOrg && (
                 <>
-                  <div className="mb-4 flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3">
-                    <Building2 className="mt-0.5 size-5 shrink-0 text-primary" />
-                    <div>
-                      <p className="font-medium">Salon workspace account</p>
-                      <p className="text-sm text-muted-foreground">
-                        {profile?.name ? `${profile.name} · ` : ""}
-                        {profile?.email}
-                      </p>
-                    </div>
-                  </div>
                   <h1 className="font-display text-2xl tracking-tight">Enter password</h1>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Sign in to your salon workspace
+                    {profile?.maskedPhone ? ` · ${profile.maskedPhone}` : ""}
+                  </p>
                   <form className="mt-6 space-y-4" onSubmit={loginOrganization}>
                     <div className="space-y-1.5">
                       <Label htmlFor="org-password">Password</Label>
@@ -304,16 +317,6 @@ export function LoginPage() {
 
               {isOrgChange && (
                 <>
-                  <div className="mb-4 flex items-start gap-3 rounded-lg border border-border bg-muted/40 p-3">
-                    <Building2 className="mt-0.5 size-5 shrink-0 text-primary" />
-                    <div>
-                      <p className="font-medium">First sign-in</p>
-                      <p className="text-sm text-muted-foreground">
-                        {profile?.name ? `${profile.name} · ` : ""}
-                        {profile?.email}
-                      </p>
-                    </div>
-                  </div>
                   <h1 className="font-display text-2xl tracking-tight">Choose your password</h1>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Replace the password your admin set. You will use this one next time.

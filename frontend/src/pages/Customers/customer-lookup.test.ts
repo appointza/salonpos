@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   customersForOutlet,
+  customerName,
   findCustomerByPhone,
   hasDuplicatePhoneAtOutlet,
   normalizePhone,
@@ -40,6 +41,11 @@ describe("customer scoping (org + outlet)", () => {
     const match = findCustomerByPhone(fixtureCustomers, FIXTURE_PHONE, 20);
     expect(match?.orgId).toBe(2);
     expect(match?.id).toBe(201);
+  });
+
+  it("customerName uses Deleted customer when row missing", () => {
+    expect(customerName({ customers: fixtureCustomers }, 999)).toBe("Deleted customer");
+    expect(customerName({ customers: fixtureCustomers }, 101)).toBe("Priya Sharma");
   });
 
   it("detects duplicate phone within same outlet", () => {

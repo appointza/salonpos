@@ -146,6 +146,8 @@ export class CustomerValidateWalkInCodeReq {
 }
 
 export class CustomerValidateWalkInCodeRes {
+  guestOfferTitle: string = "";
+  guestOfferSegment: string = "";
   ok: boolean = false;
   kind: string = "";
   label: string = "";

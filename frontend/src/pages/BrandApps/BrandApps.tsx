@@ -1,6 +1,6 @@
 import { CrudPage, type ModuleDef } from "@/components/CrudPage";
 
-const title = "White-Label Apps — Luxe Salon CRM";
+const title = "White-Label Apps";
 const description = "Publish white-label branded apps and websites for each salon outlet.";
 
 const module: ModuleDef = {

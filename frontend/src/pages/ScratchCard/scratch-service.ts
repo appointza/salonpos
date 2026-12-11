@@ -52,8 +52,8 @@ export function getTodayScratchPlay(db: Db, customerId: EntityId, onDate?: strin
   );
 }
 
-export function selectScratchPrize(prizes: Row[], tierWeights?: TierWeights) {
-  if (tierWeights) return pickTierWeightedReward(prizes, tierWeights);
+export function selectScratchPrize(prizes: Row[], tierWeights?: TierWeights, guestTier?: string) {
+  if (tierWeights) return pickTierWeightedReward(prizes, tierWeights, guestTier);
   return pickWheelSegment(prizes);
 }
 

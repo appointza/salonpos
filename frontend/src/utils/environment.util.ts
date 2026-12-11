@@ -7,6 +7,12 @@ function readRuntimeApiUrl() {
   if (typeof window === "undefined") return "";
   const fromWindow = String(window.__KRIOS_API_URL__ ?? "").trim();
   if (fromWindow) return fromWindow.replace(/\/$/, "");
+  try {
+    const fromStorage = localStorage.getItem("krios_api_url")?.trim();
+    if (fromStorage) return fromStorage.replace(/\/$/, "");
+  } catch {
+    /* ignore */
+  }
   return "";
 }
 
@@ -15,9 +21,13 @@ function isLoopback(url: string) {
 }
 
 function apiBaseUrl() {
-  if (Capacitor.isNativePlatform()) return KRIOS_API_URL;
-
   const fromEnv = String(import.meta.env.VITE_API_URL ?? "").trim().replace(/\/$/, "");
+  if (Capacitor.isNativePlatform()) {
+    const configured = readRuntimeApiUrl() || fromEnv;
+    if (configured) return configured;
+    return KRIOS_API_URL;
+  }
+
   if (import.meta.env.DEV) return fromEnv;
 
   const configured = readRuntimeApiUrl() || fromEnv;

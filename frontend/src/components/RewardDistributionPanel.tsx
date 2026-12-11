@@ -106,6 +106,61 @@ export function RewardDistributionPanel({
           </div>
         );
       })}
+      <div>
+      <h3 className="text-sm font-medium">Loyalty tier upgrades (after paid POS bills)</h3>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Minimum visits and lifetime spend (₹) to reach each tier. Bronze is the default for new guests.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {CUSTOMER_TIERS.filter((t) => t !== "Bronze").map((tier) => (
+          <div key={tier} className="rounded-lg border border-border bg-muted/10 p-3">
+            <p className="mb-2 text-sm font-medium">{tier}</p>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <Label className="mb-1 text-xs">Min visits</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(value.tierThresholds[tier].minVisits)}
+                  onChange={(e) =>
+                    onChange({
+                      ...value,
+                      tierThresholds: {
+                        ...value.tierThresholds,
+                        [tier]: {
+                          ...value.tierThresholds[tier],
+                          minVisits: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        },
+                      },
+                    })
+                  }
+                />
+              </div>
+              <div>
+                <Label className="mb-1 text-xs">Min spend (₹)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={String(value.tierThresholds[tier].minSpend)}
+                  onChange={(e) =>
+                    onChange({
+                      ...value,
+                      tierThresholds: {
+                        ...value.tierThresholds,
+                        [tier]: {
+                          ...value.tierThresholds[tier],
+                          minSpend: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        },
+                      },
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+      </div>
       <p className="text-xs text-muted-foreground">
         Tag each scratch prize and wheel slice with Who can win this. POS still applies the prize type and value: bonus
         points immediately; discount, free service, and partner gifts stay pending until the next bill.

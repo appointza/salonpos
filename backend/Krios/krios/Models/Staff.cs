@@ -8,6 +8,9 @@ namespace Krios.Models.Krios
         public string name { get; set; } = "";
         public string role { get; set; } = "";
         public string outlet { get; set; } = "";
+        public string serviceIds { get; set; } = "";
+        /** JSON or "09:00-18:00" weekly window for public booking slots when no shift row exists. */
+        public string workingHours { get; set; } = "";
         public string phone { get; set; } = "";
         public string email { get; set; } = "";
         public DateTime? joinDate { get; set; }

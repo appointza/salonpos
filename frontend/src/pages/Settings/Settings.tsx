@@ -20,9 +20,10 @@ import {
 } from "@/pages/Services/service-display-settings";
 import { ServicePriceDisplay } from "@/components/ServicePriceDisplay";
 import {
-  resolveWalkInRewardMode,
+  guestRewardGlobalWarnings,
+  globalModeToLegacyFlags,
   usePublicBookingSettings,
-  type WalkInRewardMode,
+  type GuestGameGlobalMode,
 } from "@/pages/Book/public-booking-settings";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -135,8 +136,8 @@ export function Page() {
   const { user, signOut } = useAuth();
   const { allRows, update: updateRow } = useData();
   const orgRow = (allRows["organizations"] ?? []).find((r) => String(r["orgId"]) === String(orgId));
-  const { rows: messages } = useCollection("whatsappMessages");
-  const { rows: locationRows, update: updateLocation } = useCollection("locations");
+  const { rows: messages } = useCollection("whatsappMessages", { refetchOnMount: false });
+  const { rows: locationRows, update: updateLocation } = useCollection("locations", { refetchOnMount: false });
   const { rows: assetRows, create: createAsset, remove: removeAsset } = useCollection("assets", { refetchOnMount: true });
   const [placeIds, setPlaceIds] = useState<Record<string, string>>({});
   const [form, setForm] = useState(settings);
@@ -144,7 +145,7 @@ export function Page() {
   const [rewardForm, setRewardForm] = useState(rewardConfig);
   const [bookingForm, setBookingForm] = useState<BookingRules>(rules);
   const [displayForm, setDisplayForm] = useState<ServiceDisplaySettings>(displaySettings);
-  const [guestGame, setGuestGame] = useState<WalkInRewardMode>(resolveWalkInRewardMode(gameSettings) ?? "wheel");
+  const [guestGame, setGuestGame] = useState<GuestGameGlobalMode>(gameSettings.globalMode ?? "both");
   const [section, setSection] = useState<SettingsId>(isSettingsId(tab) ? tab : "language");
   const [logoUrl, setLogoUrl] = useState(String(org.logo || orgRow?.["logo"] || ""));
   const [logoBusy, setLogoBusy] = useState(false);
@@ -157,7 +158,7 @@ export function Page() {
   useEffect(() => setRewardForm(rewardConfig), [rewardConfig]);
   useEffect(() => setBookingForm(rules), [rules]);
   useEffect(() => setDisplayForm(displaySettings), [displaySettings]);
-  useEffect(() => setGuestGame(resolveWalkInRewardMode(gameSettings) ?? gameSettings.walkInReward), [gameSettings]);
+  useEffect(() => setGuestGame(gameSettings.globalMode ?? "both"), [gameSettings]);
   useEffect(() => {
     if (isSettingsId(tab)) setSection(tab);
   }, [tab]);
@@ -467,7 +468,9 @@ export function Page() {
           <h2 className="font-display text-lg">{t("Bill")}</h2>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t("Edit the salon bill that prints after POS: logo, GSTIN, address, GST split and footer.")}
+          {t("Edit the salon bill that prints after POS: logo, GSTIN, address, GST split and footer.")} POS line prices
+          are before GST — tax is added on top using each service rate (or the default below). The bill preview here
+          shows totals including GST for the sample line.
         </p>
         <Separator className="my-4" />
         <BillEditor />
@@ -637,8 +640,8 @@ export function Page() {
           <h2 className="font-display text-lg">Guest reward game</h2>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose the one game a customer plays on the public booking page and at walk-in. Prizes are the same list for
-          both games — edit them on{" "}
+          Choose which game channels are on for this salon. Per-tier scratch vs wheel is configured under Reward tiers
+          and is not overridden when a channel is enabled here. Prizes are the same list — edit them on{" "}
           <Link to="/prize-wheel" className="text-primary underline-offset-4 hover:underline">
             Guest prizes
           </Link>
@@ -646,26 +649,52 @@ export function Page() {
         </p>
         <Separator className="my-4" />
         <div className="max-w-xs">
-          <Label className="mb-1.5">Customer uses</Label>
-          <Select value={guestGame} onValueChange={(value) => setGuestGame(value as WalkInRewardMode)}>
+          <Label className="mb-1.5">Guest games (salon-wide)</Label>
+          <Select value={guestGame} onValueChange={(value) => setGuestGame(value as GuestGameGlobalMode)}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="wheel">Spin wheel</SelectItem>
-              <SelectItem value="scratch">Scratch card</SelectItem>
+              <SelectItem value="off">Off</SelectItem>
+              <SelectItem value="scratch">Scratch only</SelectItem>
+              <SelectItem value="wheel">Wheel only</SelectItem>
+              <SelectItem value="both">Scratch and wheel (tier decides)</SelectItem>
             </SelectContent>
           </Select>
         </div>
+        {guestRewardGlobalWarnings(
+          {
+            ...gameSettings,
+            globalMode: guestGame,
+            ...globalModeToLegacyFlags(guestGame),
+            walkInReward: gameSettings.walkInReward,
+          },
+          rewardForm,
+        ).map((w) => (
+          <p key={w} className="mt-3 max-w-lg text-sm text-amber-700 dark:text-amber-400">
+            {w}
+          </p>
+        ))}
+        {guestGame !== "both" &&
+        guestRewardGlobalWarnings(
+          { ...gameSettings, globalMode: guestGame, ...globalModeToLegacyFlags(guestGame), walkInReward: gameSettings.walkInReward },
+          rewardForm,
+        ).length ? (
+          <Button type="button" variant="outline" className="mt-3" onClick={() => setGuestGame("both")}>
+            Enable scratch and wheel channels
+          </Button>
+        ) : null}
         <Button
           className="mt-5"
           onClick={() => {
+            const flags = globalModeToLegacyFlags(guestGame);
             saveGames({
-              showPrizeWheel: guestGame === "wheel",
-              showScratchCard: guestGame === "scratch",
-              walkInReward: guestGame,
+              globalMode: guestGame,
+              showPrizeWheel: flags.showPrizeWheel,
+              showScratchCard: flags.showScratchCard,
+              walkInReward: gameSettings.walkInReward,
             });
-            toast.success(guestGame === "wheel" ? "Customers will spin the wheel" : "Customers will scratch a card");
+            toast.success("Guest game settings saved");
           }}
         >
           <CheckCircle2 /> Save guest game
@@ -700,7 +729,7 @@ export function Page() {
               onChange={(e) => setDisplayForm((p) => ({ ...p, markupPct: Number(e.target.value) }))}
             />
             <p className="mt-1 text-xs text-muted-foreground">
-              Set to 0 to hide the higher price. Default is 10% — a ₹1,000 service shows as{" "}
+              Set to 0 to hide the higher price (default 0%). Example at 10%: a ₹1,000 service shows as{" "}
               <span className="line-through">₹1,100</span> ₹1,000.
             </p>
           </div>
@@ -856,7 +885,7 @@ export function Page() {
           >
             Place ID finder
           </a>
-          . Live pull needs <code className="text-xs">VITE_GOOGLE_MAPS_API_KEY</code>.
+          . Live pull needs a Google Maps API key in your server environment.
         </p>
         <Separator className="my-4" />
         <div className="space-y-4">

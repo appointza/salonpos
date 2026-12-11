@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/Roles/Roles";
 
-const title = "Roles & permissions — Luxe Salon CRM";
+const title = "Roles & permissions";
 const description = "Create roles and set view or edit access for each screen.";
 
 export const Route = createFileRoute("/_app/roles")({

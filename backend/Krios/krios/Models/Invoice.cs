@@ -11,6 +11,10 @@ namespace Krios.Models.Krios
         public string items { get; set; } = "";
         public decimal subtotal { get; set; }
         public decimal discount { get; set; }
+        public decimal membershipDiscount { get; set; }
+        public decimal couponDiscount { get; set; }
+        public decimal rewardDiscount { get; set; }
+        public decimal pointsValue { get; set; }
         public decimal gstRate { get; set; }
         public decimal tax { get; set; }
         public decimal total { get; set; }
@@ -22,6 +26,7 @@ namespace Krios.Models.Krios
         public DateTime? updatedon { get; set; }
         public long customerId { get; set; }
         public long membershipId { get; set; }
+        public string clientRequestId { get; set; } = "";
     }
 
     public class InvoiceSelectReq
@@ -72,6 +77,7 @@ namespace Krios.Models.Krios
         public InvoiceRewardRefs rewards { get; set; } = new();
         public List<string> couponCodes { get; set; } = new();
         public string outletName { get; set; } = "";
+        public string clientRequestId { get; set; } = "";
     }
 
     public class InvoiceDiscountLine

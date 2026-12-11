@@ -1,5 +1,6 @@
 import type { EntityId } from "@/ids";
 import type { Db, Row } from "@/store";
+import { isRowActive } from "@/pages/Book/row-active";
 
 export const toMinutes = (t: string) => {
   const [h, m] = t.split(":").map(Number);
@@ -33,8 +34,10 @@ export function isBookableStaff(row: Row) {
 }
 
 export function isPublishedService(row: Row) {
-  return String(row["active"] ?? "Yes").trim().toLowerCase() !== "no";
+  return isRowActive(row);
 }
+
+export { isRowActive };
 
 export function dbWithRow(db: Db, collection: string, row: Row): Db {
   const list = db[collection] ?? [];

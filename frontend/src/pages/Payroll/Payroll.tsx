@@ -11,7 +11,7 @@ import { useTenant } from "@/tenant";
 import { useListView } from "@/list-view";
 import { deriveAttendanceRows, monthRange, payrollForStaff } from "@/pages/Attendance/hr";
 
-const title = "Payroll — Luxe Salon CRM";
+const title = "Payroll";
 const description = "Net pay from staff salary, attendance/leave and the commission ledger.";
 
 const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;

@@ -8,28 +8,65 @@ namespace Krios.Services.Krios
     {
         private readonly IDbProvider dbprovider;
         private readonly CustomCryptography cryptography;
+        private readonly JwtTokenService jwtTokenService;
+        private readonly LoginRateLimiter loginRateLimiter;
+        private readonly IHttpContextAccessor httpContextAccessor;
 
-        public UserLoginService(IDbProvider dbprovider, CustomCryptography cryptography)
+        public UserLoginService(
+            IDbProvider dbprovider,
+            CustomCryptography cryptography,
+            JwtTokenService jwtTokenService,
+            LoginRateLimiter loginRateLimiter,
+            IHttpContextAccessor httpContextAccessor)
         {
             this.dbprovider = dbprovider;
             this.cryptography = cryptography;
+            this.jwtTokenService = jwtTokenService;
+            this.loginRateLimiter = loginRateLimiter;
+            this.httpContextAccessor = httpContextAccessor;
         }
 
         public async Task<UserLoginRes> Login(UserLoginReq req)
         {
             var email = CredentialUtil.NormalizeEmail(req.email);
-            if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(req.password))
-                throw new AppException(AppException.ErrorCodes.BadRequest, "Email and password are required.");
+            var phone = PhoneUtil.Normalize(req.phone);
+            if (string.IsNullOrWhiteSpace(req.password))
+                throw new AppException(AppException.ErrorCodes.BadRequest, "Password is required.");
+            if (string.IsNullOrWhiteSpace(email) && phone.Length < 10)
+                throw new AppException(AppException.ErrorCodes.BadRequest, "Email or mobile number is required.");
+
+            var ip = httpContextAccessor.HttpContext?.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var rateKey = !string.IsNullOrWhiteSpace(email) ? email : phone;
+            loginRateLimiter.CheckAllowed(ip, rateKey);
 
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
 
-            var user = await GetUserByEmail(db, email);
+            User? user = null;
+            if (!string.IsNullOrWhiteSpace(email))
+                user = await GetUserByEmail(db, email);
+            if (user == null && phone.Length >= 10)
+                user = await FindOrganizationUserByPhone(db, phone);
+
             if (user == null)
+            {
+                loginRateLimiter.RecordFailure(ip, rateKey);
                 throw new AppException(AppException.ErrorCodes.InvalidCredential, "Invalid email or password.");
+            }
+
+            if (string.Equals(user.role, "CUSTOMER", StringComparison.OrdinalIgnoreCase))
+            {
+                loginRateLimiter.RecordFailure(ip, rateKey);
+                throw new AppException(AppException.ErrorCodes.InvalidCredential, "Invalid email or password.");
+            }
 
             if (!CredentialUtil.PasswordMatches(cryptography, user.passwordhash, req.password))
+            {
+                loginRateLimiter.RecordFailure(ip, rateKey);
                 throw new AppException(AppException.ErrorCodes.InvalidCredential, "Invalid email or password.");
+            }
+
+            loginRateLimiter.Clear(ip, rateKey);
 
             if (string.Equals(user.status, "Inactive", StringComparison.OrdinalIgnoreCase))
                 throw new AppException(AppException.ErrorCodes.InvalidCredential, "User is not active.");
@@ -73,9 +110,9 @@ namespace Krios.Services.Krios
             return ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
         }
 
-        private static UserLoginRes ToLoginRes(User user, Organization? org, long resolvedOrgId, bool mustChangePassword)
+        private UserLoginRes ToLoginRes(User user, Organization? org, long resolvedOrgId, bool mustChangePassword)
         {
-            return new UserLoginRes
+            var res = new UserLoginRes
             {
                 userId = user.id,
                 email = CredentialUtil.NormalizeEmail(user.email),
@@ -89,6 +126,8 @@ namespace Krios.Services.Krios
                 mustChangePassword = mustChangePassword,
                 language = UserLanguageSchema.Normalize(user.language),
             };
+            jwtTokenService.AttachToLogin(res);
+            return res;
         }
 
         public async Task<UserLoginRes> UpdateProfile(UserProfileUpdateReq req)
@@ -135,18 +174,48 @@ namespace Krios.Services.Krios
 
             var org = await GetOrganization(db, user.orgId);
             var resolvedOrgId = ResolveOrgId(user.orgId, org);
-            return new UserLoginRes
-            {
-                userId = user.id,
-                email = targetEmail,
-                name = targetName,
-                role = user.role,
-                organizationId = resolvedOrgId,
-                orgId = resolvedOrgId,
-                locationId = user.locationId,
-                organizationName = org?.name ?? "",
-                organizationSlug = org?.slug ?? "",
-            };
+            user.email = targetEmail;
+            user.name = targetName;
+            return ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
+        }
+
+        private static async Task<User?> FindOrganizationUserByPhone(IDb db, string phone)
+        {
+            await UserLanguageSchema.EnsureColumn(db);
+            const string byUserPhone = @"
+                SELECT id, ""orgId"", ""locationId"", name, email, role, outlet,
+                       permissions, ""lastLogin"", status, passwordhash, language,
+                       createdby, createdon, updatedby, updatedon
+                FROM users
+                WHERE status <> 'Inactive'
+                  AND role <> 'CUSTOMER'
+                  AND RIGHT(regexp_replace(COALESCE(phone, ''), '\D', '', 'g'), 10) = @phone
+                ORDER BY id
+                LIMIT 1;
+            ";
+            var cmd = db.GetCommand(byUserPhone);
+            db.AddParameter(cmd, "phone", DbTypes.Types.String).Value = phone;
+            using var reader = await db.Execute(cmd);
+            if (await reader.ReadAsync()) return MapUser(reader);
+
+            const string byStaffPhone = @"
+                SELECT u.id, u.""orgId"", u.""locationId"", u.name, u.email, u.role, u.outlet,
+                       u.permissions, u.""lastLogin"", u.status, u.passwordhash, u.language,
+                       u.createdby, u.createdon, u.updatedby, u.updatedon
+                FROM staff s
+                INNER JOIN users u ON lower(regexp_replace(COALESCE(u.email, ''), '\s+', '', 'g')) = lower(regexp_replace(COALESCE(s.email, ''), '\s+', '', 'g'))
+                WHERE s.status <> 'Inactive'
+                  AND u.status <> 'Inactive'
+                  AND u.role <> 'CUSTOMER'
+                  AND regexp_replace(COALESCE(s.email, ''), '\s+', '', 'g') <> ''
+                  AND RIGHT(regexp_replace(COALESCE(s.phone, ''), '\D', '', 'g'), 10) = @phone
+                ORDER BY u.id
+                LIMIT 1;
+            ";
+            cmd = db.GetCommand(byStaffPhone);
+            db.AddParameter(cmd, "phone", DbTypes.Types.String).Value = phone;
+            using var staffReader = await db.Execute(cmd);
+            return await staffReader.ReadAsync() ? MapUser(staffReader) : null;
         }
 
         private static async Task<User?> GetUserByEmail(IDb db, string email)

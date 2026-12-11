@@ -4,7 +4,7 @@ import { leaveDays, placeFromStaff, staffName } from "@/pages/Attendance/hr";
 import { resolveStaffForUser } from "@/pages/Staff/staff-scope";
 import { useCollection, useData, type Row } from "@/store";
 
-const title = "Leave Requests — Luxe Salon CRM";
+const title = "Leave Requests";
 const description = "Approved leave is the source of Leave days on Attendance. Days are counted from the date range.";
 
 const leavesModule: ModuleDef = {

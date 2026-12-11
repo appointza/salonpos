@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useData, type Row } from "@/store";
 import { useTenant } from "@/tenant";
 import type { LoyaltyRule } from "@/pages/Loyalty/loyalty-rules";
@@ -34,6 +34,7 @@ export type SaleInput = {
   appointmentId?: string;
   rewards?: RewardRefs;
   couponCodes?: string[];
+  clientRequestId?: string;
 };
 
 export type CartQuote = {
@@ -83,6 +84,7 @@ function toQuoteReq(
     rewards?: RewardRefs;
     couponCodes?: string[];
     appointmentId?: string;
+    clientRequestId?: string;
   },
   ctx: { orgId: EntityId; locationId: EntityId | "all"; outletName: string },
 ): InvoiceCompleteSaleReq {
@@ -103,19 +105,50 @@ function toQuoteReq(
     couponCodes: input.couponCodes ?? [],
     outletName: ctx.outletName,
     appointmentId: toApiId(input.appointmentId),
+    clientRequestId: input.clientRequestId ?? "",
   };
 }
 
 function mergeQuote(api: Awaited<ReturnType<typeof invoiceService.quote>>, local: CartQuote): CartQuote {
   if (api.errorMessage) return local;
   if ((Number(api.rewardDiscount) || 0) === 0 && local.rewardDiscount > 0) return local;
+
+  const apiCoupon = Number(api.couponDiscount) || 0;
+  const localCoupon = Number(local.couponDiscount) || 0;
+  const couponDiscount = apiCoupon > 0 ? apiCoupon : localCoupon;
+  const couponLines =
+    apiCoupon > 0 && (local.couponLines?.length ?? 0) > 0
+      ? local.couponLines
+      : local.couponLines ?? [];
+  const couponsTrustLocal = localCoupon > 0 && apiCoupon === 0;
+
+  if (couponsTrustLocal) {
+    return {
+      ...local,
+      subtotal: api.subtotal,
+      membershipDiscount: api.membershipDiscount,
+      rewardDiscount: api.rewardDiscount,
+      rewardLines: api.rewardLines ?? local.rewardLines,
+      couponDiscount: localCoupon,
+      couponLines,
+      otherDiscount: api.otherDiscount,
+      loyaltyValue: api.loyaltyValue,
+      pointsToEarn: api.pointsToEarn,
+      rule: {
+        ...local.rule,
+        rupeesPerPoint: api.rupeesPerPoint > 0 ? api.rupeesPerPoint : local.rule.rupeesPerPoint,
+      },
+    };
+  }
+
   return {
     ...local,
     subtotal: api.subtotal,
     membershipDiscount: api.membershipDiscount,
     rewardDiscount: api.rewardDiscount,
     rewardLines: api.rewardLines ?? [],
-    couponDiscount: api.couponDiscount,
+    couponDiscount,
+    couponLines,
     otherDiscount: api.otherDiscount,
     loyaltyValue: api.loyaltyValue,
     taxable: api.taxable,
@@ -193,6 +226,7 @@ export function useSaleQuote(
   const localQuote = quoteSale(input, db, ctx);
   const [quote, setQuote] = useState<CartQuote>(localQuote);
   const [loading, setLoading] = useState(false);
+  const quoteSeqRef = useRef(0);
 
   const linesKey = JSON.stringify(input.lines);
   const rewardsKey = JSON.stringify(input.rewards ?? {});
@@ -200,8 +234,14 @@ export function useSaleQuote(
 
   useEffect(() => {
     const local = quoteSale(input, db, ctx);
-    setQuote(local);
-    if (!input.customer || input.lines.length === 0) return;
+    if (!input.customer || input.lines.length === 0) {
+      setQuote(local);
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const seq = ++quoteSeqRef.current;
 
     const req: InvoiceQuoteReq = {
       orgId: toApiId(ctx.orgId),
@@ -222,16 +262,17 @@ export function useSaleQuote(
     };
 
     const timer = window.setTimeout(async () => {
-      setLoading(true);
       try {
         const apiQuote = await invoiceService.quote(req);
+        if (seq !== quoteSeqRef.current) return;
         setQuote(mergeQuote(apiQuote, local));
       } catch {
+        if (seq !== quoteSeqRef.current) return;
         setQuote(local);
       } finally {
-        setLoading(false);
+        if (seq === quoteSeqRef.current) setLoading(false);
       }
-    }, 250);
+    }, 200);
 
     return () => window.clearTimeout(timer);
   }, [
@@ -308,6 +349,10 @@ export function usePostSale() {
           items: res.invoice.items,
           subtotal: res.invoice.subtotal,
           discount: res.invoice.discount,
+          membershipDiscount: res.invoice.membershipDiscount ?? quote.membershipDiscount,
+          couponDiscount: res.invoice.couponDiscount ?? quote.couponDiscount,
+          rewardDiscount: res.invoice.rewardDiscount ?? quote.rewardDiscount,
+          pointsValue: res.invoice.pointsValue ?? quote.loyaltyValue,
           gstRate: res.invoice.gstRate,
           tax: res.invoice.tax,
           total: res.invoice.total,

@@ -96,7 +96,7 @@ export function patchCustomer(store: CustomerStore, customerId: EntityId, patch:
   const customer = getCustomerById(store.db, customerId);
   if (!customer) return null;
   const next = { ...customer, ...patch };
-  store.update("customers", customerId, next);
+  store.update("customers", customerId, next, customer["orgId"]);
   return next;
 }
 

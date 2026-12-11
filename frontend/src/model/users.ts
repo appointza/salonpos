@@ -87,6 +87,7 @@ export class DeleteUserRes {
 
 export class UserLoginReq {
   email: string = "";
+  phone: string = "";
   password: string = "";
 }
 

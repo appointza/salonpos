@@ -41,6 +41,7 @@ import { formatPrizeValue, prizeTypeLabel } from "@/pages/PrizeWheel/prize-help"
 import { useT } from "@/i18n/LanguageContext";
 import { invoiceDisplayId, itemGstRate, useBillSettings } from "@/pages/Settings/bill-settings";
 import { formatBillDate, printSalonBill, type PrintBillInput } from "@/pages/Bill/print-bill";
+import { rowsAtLocation } from "@/pages/Book/booking";
 
 const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
@@ -81,6 +82,10 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
   const { rows: staff } = useCollection("staff", { autoload: false });
   useCollection("wheelSegments");
   useCollection("scratchPrizes");
+  useCollection("vouchers");
+  useCollection("coupons");
+  useCollection("wheelSpins");
+  useCollection("scratchPlays");
   const postSale = usePostSale();
   const stock = useStockService();
   const { send, isConfigured } = useWhatsAppSender();
@@ -117,9 +122,12 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
   const [rewards, setRewards] = useState<RewardRefs>({});
   const [couponCodes, setCouponCodes] = useState<string[]>([]);
   const [payment, setPayment] = useState("UPI");
+  const [splitCash, setSplitCash] = useState(0);
+  const [splitUpi, setSplitUpi] = useState(0);
   const [bill, setBill] = useState<Row | null>(null);
   const [posting, setPosting] = useState(false);
   const postingRef = useRef(false);
+  const saleRequestIdRef = useRef("");
   const lastPrintRef = useRef<PrintBillInput | null>(null);
   const [waOpen, setWaOpen] = useState(false);
   const [waNumber, setWaNumber] = useState("");
@@ -234,15 +242,23 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
 
   const catalogue = useMemo(() => {
     const q = serviceQuery.trim().toLowerCase();
+    const servicePool =
+      locationId === "all"
+        ? orgServices.length
+          ? orgServices
+          : services
+        : rowsAtLocation(orgServices.length ? orgServices : services, org.orgId, locationId);
+  const productPool =
+      locationId === "all" ? products : rowsAtLocation(products, org.orgId, locationId);
     if (tab === "services") {
-      return services
+      return servicePool
         .filter((s) => String(s["active"] ?? "Yes") !== "No")
         .filter((s) => !q || `${s["name"]} ${s["category"]}`.toLowerCase().includes(q));
     }
-    return products.filter((p) => !q || `${p["name"]} ${p["brand"]}`.toLowerCase().includes(q));
-  }, [services, products, serviceQuery, tab]);
+    return productPool.filter((p) => !q || `${p["name"]} ${p["brand"]}`.toLowerCase().includes(q));
+  }, [services, products, serviceQuery, tab, locationId, org.orgId, orgServices]);
 
-  const { quote } = useSaleQuote(
+  const { quote, loading: quoteLoading } = useSaleQuote(
     {
       customer,
       lines: cart,
@@ -259,28 +275,33 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
 
   useEffect(() => {
     if (!customer || couponCodes.length === 0) return;
+    const effLoc = locationId === "all" ? (customer["locationId"] ?? "") : locationId;
     const stillValid = couponCodes.filter((code) => {
-      const status = validateCouponCodeAtPos({
-        db: allRows,
-        customer,
-        lines: cart,
-        orgId: org.orgId,
-        locationId,
-        paymentMethod: payment,
-        otherDiscount: discount,
-        membershipDiscount: quote.membershipDiscount,
-        staffId: stylist,
-        code,
-        alreadyAppliedCodes: couponCodes.filter((c) => c !== code),
-        at: new Date(),
-      });
-      return status.ok;
+      try {
+        const status = validateCouponCodeAtPos({
+          db: allRows,
+          customer,
+          lines: cart,
+          orgId: org.orgId,
+          locationId: effLoc,
+          paymentMethod: payment,
+          otherDiscount: discount,
+          membershipDiscount: quote.membershipDiscount,
+          staffId: stylist,
+          code,
+          alreadyAppliedCodes: couponCodes.filter((c) => c !== code),
+          at: new Date(),
+        });
+        return status.ok;
+      } catch {
+        return true;
+      }
     });
     if (stillValid.length !== couponCodes.length) {
       setCouponCodes(stillValid);
       toast.message("Coupon removed — cart or payment no longer qualifies");
     }
-  }, [cart, discount, payment, stylist, customer, allRows, org.orgId, locationId, quote.membershipDiscount]);
+  }, [cart, discount, payment, stylist, customer, allRows, org.orgId, locationId, quote.membershipDiscount, couponCodes.join("|")]);
   const rewardOptions = useMemo(
     () =>
       customer
@@ -408,8 +429,16 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
     total: quote.total,
   };
 
+  function partnerGiftReceiptLine() {
+    if (!rewards.partnerCouponId) return "";
+    const pc = (allRows["partnerCoupons"] ?? []).find((c) => String(c.id) === rewards.partnerCouponId);
+    if (!pc) return "";
+    return `Partner gift to hand over: ${String(pc["offer"] ?? "Gift")} · Code ${String(pc["couponCode"] ?? pc.id)}`;
+  }
+
   function receiptText(inv: Row) {
     const lines = cart.map((l) => `• ${l.name} x${l.qty} — ${money(l.price * l.qty)}`).join("\n");
+  const partnerLine = partnerGiftReceiptLine();
     return [
       billSettings.legalName ? `*${billSettings.legalName}* — ${location?.name ?? scopeLabel}` : location?.name ?? scopeLabel,
       billSettings.tagline || "",
@@ -424,9 +453,10 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
       `Subtotal: ${money(totals.subtotal)}`,
       discount ? `Discount: -${money(discount)}` : "",
       membershipDiscount ? `Membership benefit: -${money(membershipDiscount)}` : "",
-      ...quote.couponLines.map((l) => `Coupon ${l.code}: -${money(l.amount)}`),
+      ...(quote.couponLines ?? []).map((l) => `Coupon ${l.code}: -${money(l.amount)}`),
       ...quote.rewardLines.map((l) => `${l.label}: -${money(l.amount)}`),
       pointsRedeemed ? `Points redeemed: ${pointsRedeemed} pts (−${money(pointsValue)})` : "",
+      partnerLine,
       `GST: ${money(totals.tax)}`,
       `*Total: ${money(totals.total)}*`,
       `Paid via ${payment}`,
@@ -488,12 +518,25 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
     if (postingRef.current) return;
     if (!customer) return void toast.error("Select a customer first");
     if (cart.length === 0) return void toast.error("Add at least one service or product");
+    let paymentLabel = payment;
+    if (payment === "Split") {
+      const sum = splitCash + splitUpi;
+      if (Math.abs(sum - totals.total) > 1) {
+        return void toast.error(`Split amounts must equal ${money(totals.total)} (currently ${money(sum)})`);
+      }
+      paymentLabel = `Split|Cash:${splitCash}|UPI:${splitUpi}`;
+    }
     postingRef.current = true;
     setPosting(true);
+    if (!saleRequestIdRef.current) {
+      saleRequestIdRef.current =
+        typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `sale-${Date.now()}`;
+    }
     const person = staff.find((s) => String(s.id) === stylist);
     try {
       const result = await postSale({
         customer,
+        clientRequestId: saleRequestIdRef.current,
         lines: cart.map((l) => ({
           ...l,
           staffId: l.staffId || stylist,
@@ -501,13 +544,14 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
         })),
         discount,
         pointsRedeemed,
-        payment,
+        payment: paymentLabel,
         rewards,
         couponCodes,
         ...(prefill ? { appointmentId: String(prefill.id) } : {}),
       });
       if (result.error || !result.invoice) return void toast.error(result.error ?? "Checkout blocked");
       const { invoice, earned, pointsAfter } = result;
+      const partnerLine = partnerGiftReceiptLine();
       const payload: PrintBillInput = {
         settings: billSettings,
         salonName: org.name,
@@ -521,9 +565,9 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
         }),
         payment,
         cashReceived: quote.total,
+        footerNotes: partnerLine ? [partnerLine] : undefined,
       };
       lastPrintRef.current = payload;
-      const printed = printSalonBill(payload);
       onBilled?.();
       setBill(invoice);
       setWaNumber(normalizePhone(String(customer["phone"] ?? phone)));
@@ -533,12 +577,10 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
         redeemed: pointsRedeemed,
         after: pointsAfter,
       });
+      saleRequestIdRef.current = "";
       toast.success("Bill generated", {
-        description: printed
-          ? `${payload.billNo} · ${money(totals.total)} · +${earned} pts. Choose the printer in the print dialog.`
-          : `${payload.billNo} · print dialog did not open.`,
+        description: `${payload.billNo} · ${money(totals.total)} · +${earned} pts. Use Print when ready.`,
       });
-      if (!printed) toast.error("Could not open the print dialog");
     } finally {
       postingRef.current = false;
       setPosting(false);
@@ -811,7 +853,23 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
           </div>
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
             {catalogue.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing available for this location.</p>
+              <div className="sm:col-span-2 xl:col-span-3 py-10 text-center">
+                {serviceQuery.trim() ? (
+                  <p className="text-sm text-muted-foreground">No matches — try a different search.</p>
+                ) : locationId === "all" ? (
+                  <>
+                    <p className="text-sm font-medium text-foreground">Catalogue is empty</p>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Add services and inventory under Settings modules, or pick a single outlet in the top bar to focus the
+                      list on one location.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Nothing published for this outlet yet. Add items under Services or Inventory.
+                  </p>
+                )}
+              </div>
             ) : (
               catalogue.map((s) => (
                 <button
@@ -1013,7 +1071,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
 
         {customer && (
           <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Scratch card and spin wheel</p>
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Claim reward on this bill</p>
             <p className="text-xs text-muted-foreground">
               Same gifts as Prize wheel. Select one to claim it on this bill — percent off, rupees off, or the free
               treatment added and taken off the total.
@@ -1132,6 +1190,37 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
               </SelectContent>
             </Select>
           </div>
+          {payment === "Split" ? (
+            <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="split-cash" className="mb-1.5">
+                  Cash amount
+                </Label>
+                <Input
+                  id="split-cash"
+                  type="number"
+                  min={0}
+                  value={splitCash}
+                  onChange={(e) => setSplitCash(Number(e.target.value))}
+                />
+              </div>
+              <div>
+                <Label htmlFor="split-upi" className="mb-1.5">
+                  UPI amount
+                </Label>
+                <Input
+                  id="split-upi"
+                  type="number"
+                  min={0}
+                  value={splitUpi}
+                  onChange={(e) => setSplitUpi(Number(e.target.value))}
+                />
+              </div>
+              <p className="sm:col-span-2 text-xs text-muted-foreground">
+                Total due {money(totals.total)} · entered {money(splitCash + splitUpi)}
+              </p>
+            </div>
+          ) : null}
         </div>
 
         <Separator />
@@ -1141,17 +1230,27 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
             <dd>{money(totals.subtotal)}</dd>
           </div>
           <div className="flex justify-between">
-            <dt className="text-muted-foreground">Discount</dt>
+            <dt className="text-muted-foreground">Manual discount</dt>
             <dd>-{money(discount)}</dd>
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Membership benefit</dt>
             <dd>-{money(membershipDiscount)}</dd>
           </div>
-          {quote.couponLines.map((line) => (
+          {(quote.couponLines.length > 0
+            ? quote.couponLines
+            : quote.couponDiscount > 0
+              ? (couponCodes.length
+                  ? couponCodes.map((code, i, arr) => ({
+                      code,
+                      amount: Math.round(quote.couponDiscount / arr.length),
+                    }))
+                  : [{ code: "Applied", amount: quote.couponDiscount }])
+              : []
+          ).map((line) => (
             <div key={line.code} className="flex justify-between gap-2">
-              <dt className="text-muted-foreground truncate">Coupon · {line.code}</dt>
-              <dd className="shrink-0">-{money(line.amount)}</dd>
+              <dt className="text-muted-foreground truncate">Coupon ({line.code})</dt>
+              <dd className="shrink-0">−{money(line.amount)}</dd>
             </div>
           ))}
           {quote.rewardLines.map((line) => (
@@ -1228,8 +1327,13 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
           </div>
         ) : (
           <div className="sticky bottom-0 z-10 -mx-4 mt-2 border-t border-border bg-card px-4 py-3 lg:static lg:mx-0 lg:mt-0 lg:border-0 lg:p-0">
-          <Button className="w-full" type="button" disabled={posting} onClick={() => void generateBill()}>
-            <Receipt /> {posting ? "Saving bill…" : "Generate bill"}
+          <Button
+            className="w-full"
+            type="button"
+            disabled={posting || quoteLoading}
+            onClick={() => void generateBill()}
+          >
+            <Receipt /> {posting ? "Saving bill…" : quoteLoading ? "Recalculating…" : "Generate bill"}
           </Button>
           </div>
         )}

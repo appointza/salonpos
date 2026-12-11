@@ -97,6 +97,11 @@ export async function deleteGuestPrizeTwin(store: PrizeStore, source: Row, sourc
 
 const backfillDone = new Set<string>();
 
+/** Allow guest-prize backfill to run again after an error boundary retry. */
+export function resetGuestPrizeBackfillLock(orgId: EntityId) {
+  backfillDone.delete(String(orgId));
+}
+
 async function removeDuplicateWheels(store: PrizeStore, orgId: EntityId) {
   const wheels = (store.db[WHEEL_SEGMENTS] ?? [])
     .filter((r) => sameId(r["orgId"], orgId))

@@ -33,6 +33,8 @@ namespace Krios.Models.Krios
         public long locationId { get; set; }
         public string search { get; set; } = "";
         public string status { get; set; } = "";
+        public DateTime? dateFrom { get; set; }
+        public DateTime? dateTo { get; set; }
     }
 
     public class AppointmentDeleteReq

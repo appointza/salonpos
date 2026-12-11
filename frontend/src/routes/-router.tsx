@@ -8,7 +8,7 @@ export const router = createRouter({
   routeTree,
   context: { queryClient },
   scrollRestoration: true,
-  defaultPreloadStaleTime: 0,
+  defaultPreloadStaleTime: 60_000,
 });
 
 declare module "@tanstack/react-router" {

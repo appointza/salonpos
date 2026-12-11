@@ -5,7 +5,7 @@ import { useTenant } from "@/tenant";
 import { useListView } from "@/list-view";
 import { staffName } from "@/pages/Attendance/hr";
 
-const title = "Commission Ledger — Luxe Salon CRM";
+const title = "Commission Ledger";
 const description = "Commissions are generated from POS invoices, not typed independently.";
 
 const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;

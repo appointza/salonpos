@@ -58,10 +58,20 @@ namespace Krios.Services.Krios
         {
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
+            await EnsurePhoneLookupIndex(db);
             return await SelectTransaction(db, req);
         }
 
+        public async Task<Customer?> GetById(long id, long orgId)
+        {
+            if (id <= 0 || orgId <= 0)
+                return null;
+            var rows = await Select(new CustomerSelectReq { id = id, orgId = orgId });
+            return rows.FirstOrDefault();
+        }
+
         private static bool isWhatsappColumnReady;
+        private static bool phoneLookupIndexReady;
 
         public async Task<List<Customer>> SelectTransaction(IDb db, CustomerSelectReq req)
         {
@@ -93,8 +103,17 @@ namespace Krios.Services.Krios
             return result;
         }
 
+        private static void ValidateEmail(Customer entity)
+        {
+            var email = (entity.email ?? "").Trim();
+            if (string.IsNullOrEmpty(email)) return;
+            if (email.IndexOf('@') < 1 || !email.Contains('.', StringComparison.Ordinal))
+                throw new AppException(AppException.ErrorCodes.BadRequest, "Enter a valid email address.");
+        }
+
         public async Task<Customer> Insert(Customer entity)
         {
+            ValidateEmail(entity);
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
             var existing = await FindByPhone(db, entity.orgId, entity.phone, entity.locationId);
@@ -169,6 +188,31 @@ namespace Krios.Services.Krios
             return digits.Length <= 10 ? digits : digits[^10..];
         }
 
+        /** Walk-in / public booking: resolve customer by phone only (no POS bundle). */
+        public async Task<CustomerPosLookupRes> LookupProfileOnly(CustomerPosLookupReq req)
+        {
+            var res = new CustomerPosLookupRes();
+            var digits = PhoneDigits(req.phone);
+            if (req.orgId <= 0 || digits.Length < 10)
+            {
+                res.errorMessage = "Enter a 10-digit mobile number";
+                return res;
+            }
+
+            using IDb db = await dbprovider.GetDb();
+            await db.Connect();
+            await EnsurePhoneLookupIndex(db);
+            var customer = await FindByPhone(db, req.orgId, digits, req.locationId);
+            if (customer == null)
+            {
+                res.errorMessage = "Customer not found";
+                return res;
+            }
+
+            res.customer = customer;
+            return res;
+        }
+
         public async Task<CustomerPosLookupRes> LookupAtPos(CustomerPosLookupReq req)
         {
             var res = new CustomerPosLookupRes();
@@ -181,6 +225,7 @@ namespace Krios.Services.Krios
 
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
+            await EnsurePhoneLookupIndex(db);
 
             Customer? customer = null;
             if (req.customerId > 0)
@@ -385,6 +430,7 @@ namespace Krios.Services.Krios
 
         public async Task<Customer> Update(Customer entity)
         {
+            ValidateEmail(entity);
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
             await UpdateTransaction(db, entity);
@@ -526,6 +572,9 @@ namespace Krios.Services.Krios
             };
         }
 
+        private static object OptionalDate(DateTime? value) =>
+            value.HasValue ? value.Value : DBNull.Value;
+
         private static void Bind(DbCommand cmd, IDb db, Customer entity, bool includeId)
         {
             if (includeId)
@@ -537,14 +586,14 @@ namespace Krios.Services.Krios
             db.AddParameter(cmd, "isWhatsapp", DbTypes.Types.String).Value = NormalizeYesNo(entity.isWhatsapp);
             db.AddParameter(cmd, "email", DbTypes.Types.String).Value = entity.email ?? "";
             db.AddParameter(cmd, "gender", DbTypes.Types.String).Value = entity.gender ?? "";
-            db.AddParameter(cmd, "birthday", DbTypes.Types.Date).Value = entity.birthday ?? DateTime.UtcNow.Date;
-            db.AddParameter(cmd, "anniversary", DbTypes.Types.Date).Value = entity.anniversary ?? DateTime.UtcNow.Date;
+            db.AddParameter(cmd, "birthday", DbTypes.Types.Date).Value = OptionalDate(entity.birthday);
+            db.AddParameter(cmd, "anniversary", DbTypes.Types.Date).Value = OptionalDate(entity.anniversary);
             db.AddParameter(cmd, "household", DbTypes.Types.String).Value = entity.household ?? "";
             db.AddParameter(cmd, "tier", DbTypes.Types.String).Value = entity.tier ?? "";
             db.AddParameter(cmd, "points", DbTypes.Types.Long).Value = entity.points;
             db.AddParameter(cmd, "walletBalance", DbTypes.Types.Decimal).Value = entity.walletBalance;
             db.AddParameter(cmd, "outlet", DbTypes.Types.String).Value = entity.outlet ?? "";
-            db.AddParameter(cmd, "lastVisit", DbTypes.Types.Date).Value = entity.lastVisit ?? DateTime.UtcNow.Date;
+            db.AddParameter(cmd, "lastVisit", DbTypes.Types.Date).Value = OptionalDate(entity.lastVisit);
             db.AddParameter(cmd, "notes", DbTypes.Types.String).Value = entity.notes ?? "";
             db.AddParameter(cmd, "createdby", DbTypes.Types.String).Value = entity.createdby ?? "";
             db.AddParameter(cmd, "createdon", DbTypes.Types.Date).Value = entity.createdon ?? DateTime.UtcNow.Date;
@@ -564,6 +613,15 @@ namespace Krios.Services.Krios
             var cmd = db.GetCommand(@"ALTER TABLE customers ADD COLUMN IF NOT EXISTS ""isWhatsapp"" VARCHAR(16);");
             await db.ExecuteNonQuery(cmd);
             isWhatsappColumnReady = true;
+        }
+
+        private static async Task EnsurePhoneLookupIndex(IDb db)
+        {
+            if (phoneLookupIndexReady) return;
+            var cmd = db.GetCommand(
+                @"CREATE INDEX IF NOT EXISTS idx_customers_org_location_phone ON customers (""orgId"", ""locationId"", phone);");
+            await db.ExecuteNonQuery(cmd);
+            phoneLookupIndexReady = true;
         }
 
         private static string NormalizeYesNo(string? value)

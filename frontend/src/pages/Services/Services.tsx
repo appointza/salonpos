@@ -11,7 +11,7 @@ import { useCollection, useData, type Row } from "@/store";
 import { parseProductNeeds, serializeProductNeeds, recipesForService, SERVICE_PRODUCTS } from "@/pages/Services/service-recipe";
 import { useStockService } from "@/pages/Inventory/stock";
 
-const title = "Service Catalogue — Luxe Salon CRM";
+const title = "Service Catalogue";
 const description = "Maintain the salon service catalogue with pricing, GST slabs, commissions and combo packages.";
 
 const servicesModule: ModuleDef = {
@@ -299,6 +299,7 @@ export function Page() {
         return <ServiceThumb imageId={row["imageId"]} name={String(row["name"] ?? "")} size={36} />;
       }}
       validate={(row) => {
+        if (!String(row["name"] ?? "").trim()) return "Service name is required.";
         if (String(row["type"]) !== "Combo") return null;
         const count = String(row["comboItems"] ?? "")
           .split(",")

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/Services/Services";
 
-const title = "Service Catalogue — Luxe Salon CRM";
+const title = "Service Catalogue";
 const description = "Maintain the salon service catalogue with pricing, GST slabs, commissions and combo packages.";
 
 export const Route = createFileRoute("/_app/services")({

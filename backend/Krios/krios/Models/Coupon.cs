@@ -54,6 +54,12 @@ namespace Krios.Models.Krios
         public DateTime? createdon { get; set; }
         public string updatedby { get; set; } = "";
         public DateTime? updatedon { get; set; }
+        /** Voucher pool counts (set on Select, not stored). */
+        public long poolTotal { get; set; }
+        public long poolUsed { get; set; }
+        public long poolAvailable { get; set; }
+        public long poolExpired { get; set; }
+        public long poolCancelled { get; set; }
     }
 
     public class CouponSelectReq

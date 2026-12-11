@@ -77,6 +77,7 @@ export function SpinWheel({
   segments,
   disabled,
   tierWeights,
+  guestMaxTier,
   showFrame = false,
   availWithinDays,
   onSpinStart,
@@ -85,6 +86,8 @@ export function SpinWheel({
   segments: Row[];
   disabled?: boolean;
   tierWeights?: TierWeights;
+  /** Guest loyalty tier — prizes above this tier are not eligible. */
+  guestMaxTier?: string;
   showFrame?: boolean;
   availWithinDays?: number;
   onSpinStart?: () => Row | null;
@@ -114,7 +117,9 @@ export function SpinWheel({
     const disk = diskRef.current;
     if (!disk || spinningRef.current || disabled || slices.length === 0) return;
 
-    const won = onSpinStart?.() ?? (tierWeights ? pickTierWeightedReward(slices, tierWeights) : pickWheelSegment(slices));
+    const won =
+      onSpinStart?.() ??
+      (tierWeights ? pickTierWeightedReward(slices, tierWeights, guestMaxTier) : pickWheelSegment(slices));
     if (!won) return;
 
     const idx = slices.findIndex((s) => String(s.id) === String(won.id));
@@ -163,7 +168,7 @@ export function SpinWheel({
 
     disk.addEventListener("transitionend", onEnd);
     finishTimerRef.current = window.setTimeout(finish, duration + 120);
-  }, [availWithinDays, disabled, idle, onResult, onSpinStart, slices, tierWeights]);
+  }, [availWithinDays, disabled, guestMaxTier, idle, onResult, onSpinStart, slices, tierWeights]);
 
   const wheel = (
     <div className="krios-wheel-stage">

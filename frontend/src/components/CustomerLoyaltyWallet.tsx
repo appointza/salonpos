@@ -50,7 +50,12 @@ export function CustomerLoyaltyWallet({
         </div>
       </div>
 
-      <ReferralShareCard code={ensureCustomerReferralCode(customer)} salonName={salonName} orgSlug={orgPublicSlug({ name: salonName })} />
+      <ReferralShareCard
+        code={ensureCustomerReferralCode(customer)}
+        salonName={salonName}
+        orgSlug={orgPublicSlug({ name: salonName })}
+        locationId={customer["locationId"]}
+      />
 
       {wheelProgram && spinAvailable && !spinResult ? (
         <div className="rounded-2xl border border-border bg-card p-4">

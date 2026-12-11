@@ -3,9 +3,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useAuth } from "@/auth";
 import { locationService } from "@/services/location.service";
 import { organizationService } from "@/services/organization.service";
+import { publicSalonService } from "@/services/public-salon.service";
 import type { LocationRes } from "@/model/locations";
 import type { OrganizationRes } from "@/model/organizations";
 import { authTokenStore } from "@/utils/auth-token.util";
+import { isPublicSalonBrowserPath } from "@/pages/Book/public-route";
 
 export type OrgLocation = {
   locationId: number;
@@ -125,14 +127,29 @@ type Ctx = {
 
 const TenantContext = createContext<Ctx | null>(null);
 
+const SESSION_ORG_KEY = "krios-tenant-org-id";
+const SESSION_LOC_KEY = "krios-tenant-location-id";
+const SESSION_ORG_NAME_KEY = "krios-tenant-org-name";
+
+function readSessionOrgId(): number {
+  if (typeof window === "undefined") return 0;
+  const n = Number(sessionStorage.getItem(SESSION_ORG_KEY) ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function TenantProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [apiTenants, setApiTenants] = useState<Tenant[]>([]);
   const [registered, setRegistered] = useState<Tenant[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [orgId, setOrg] = useState<number>(0);
-  const [locationId, setLocation] = useState<string>("all");
+  const [orgId, setOrg] = useState<number>(() => readSessionOrgId());
+  const [locationId, setLocation] = useState<string>(() =>
+    typeof window !== "undefined" ? sessionStorage.getItem(SESSION_LOC_KEY) || "all" : "all",
+  );
+  const [stickyName, setStickyName] = useState<string>(() =>
+    typeof window !== "undefined" ? sessionStorage.getItem(SESSION_ORG_NAME_KEY) || "" : "",
+  );
 
   const pinnedOrgId = user && user.role !== "SUPER_ADMIN" && user.orgId ? Number(user.orgId) : null;
   const pinnedLocationId = user?.role === "STYLIST" && user.locationId ? user.locationId : null;
@@ -141,12 +158,21 @@ export function TenantProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
+      if (typeof window !== "undefined" && isPublicSalonBrowserPath(window.location.pathname)) {
+        setLoading(false);
+        return;
+      }
       const token = Boolean(authTokenStore.getAccessToken());
+      if (!token) {
+        setApiTenants([]);
+        setLoading(false);
+        return;
+      }
       const uid = Number(user?.orgId);
-      const scoped = token && user?.role !== "SUPER_ADMIN" && uid > 0;
-      const req = scoped ? { orgId: uid } : token ? {} : { status: "Active" };
-      const loadOrgs = token ? organizationService.select.bind(organizationService) : organizationService.selectPublic.bind(organizationService);
-      const loadLocs = token ? locationService.select.bind(locationService) : locationService.selectPublic.bind(locationService);
+      const scoped = user?.role !== "SUPER_ADMIN" && uid > 0;
+      const req = scoped ? { orgId: uid } : {};
+      const loadOrgs = organizationService.select.bind(organizationService);
+      const loadLocs = locationService.select.bind(locationService);
 
       let [orgs, locations] = await Promise.all([loadOrgs(req), loadLocs(req)]);
       if (!Array.isArray(orgs)) orgs = [];
@@ -169,9 +195,18 @@ export function TenantProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      setApiTenants(tenantsFromApi(orgs, locations));
+      const next = tenantsFromApi(orgs, locations);
+      setApiTenants(next);
+      if (next.length > 0) {
+        const pick = pinnedOrgId
+          ? next.find((t) => t.orgId === pinnedOrgId) ?? next[0]
+          : next.find((t) => t.orgId === readSessionOrgId()) ?? next[0];
+        if (pick) {
+          setStickyName(pick.name);
+          sessionStorage.setItem(SESSION_ORG_NAME_KEY, pick.name);
+        }
+      }
     } catch (e) {
-      setApiTenants([]);
       setError(e instanceof Error ? e.message : "Failed to load organizations");
     } finally {
       setLoading(false);
@@ -202,28 +237,43 @@ export function TenantProvider({ children }: { children: ReactNode }) {
   }, [pinnedLocationId]);
 
   const org = useMemo(() => {
-    const want = pinnedOrgId || orgId;
-    return (
+    const want = pinnedOrgId || orgId || readSessionOrgId();
+    const hit =
       tenants.find((t) => t.orgId === want) ??
       tenants.find((t) => t.orgId === Number(user?.orgId)) ??
-      tenants[0] ??
-      EMPTY_TENANT
-    );
-  }, [tenants, orgId, pinnedOrgId, user?.orgId]);
+      tenants[0];
+    if (hit) return hit;
+    if (want > 0 && stickyName) {
+      return { ...EMPTY_TENANT, orgId: want, name: stickyName };
+    }
+    return EMPTY_TENANT;
+  }, [tenants, orgId, pinnedOrgId, user?.orgId, stickyName]);
 
   const setOrgId = useCallback(
     (id: number) => {
-      if (pinnedOrgId) return;
-      setOrg(id);
+      const next = pinnedOrgId || id;
+      if (!next) return;
+      setOrg(next);
       setLocation("all");
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem(SESSION_ORG_KEY, String(next));
+        sessionStorage.setItem(SESSION_LOC_KEY, "all");
+      }
+      const name = tenants.find((t) => t.orgId === next)?.name ?? stickyName;
+      if (name) {
+        setStickyName(name);
+        sessionStorage.setItem(SESSION_ORG_NAME_KEY, name);
+      }
     },
-    [pinnedOrgId],
+    [pinnedOrgId, tenants, stickyName],
   );
 
   const setLocationId = useCallback(
     (id: string | number) => {
       if (pinnedLocationId) return;
-      setLocation(String(id));
+      const v = String(id);
+      setLocation(v);
+      if (typeof window !== "undefined") sessionStorage.setItem(SESSION_LOC_KEY, v);
     },
     [pinnedLocationId],
   );
@@ -248,12 +298,19 @@ export function TenantProvider({ children }: { children: ReactNode }) {
       const existing = matchTenantBySlug(tenants, slug);
       if (existing) return existing;
       try {
-        let orgs = await organizationService.selectPublic({ slug });
-        if (!orgs.length) orgs = await organizationService.selectPublic({});
-        const hit = orgs.find((o) => publicSlug(o) === want);
-        if (!hit) return null;
-        const oid = hit.orgId || hit.id;
-        const locations = await locationService.selectPublic({ orgId: oid, status: "Active" });
+        const bootstrap = await publicSalonService.bootstrap(slug);
+        const hit = {
+          orgId: bootstrap.orgId,
+          id: bootstrap.orgId,
+          name: bootstrap.name,
+          slug: bootstrap.slug,
+          domain: "",
+          website: "",
+          businessType: "",
+          brandColor: bootstrap.brandColor,
+          logo: bootstrap.logo,
+        } as OrganizationRes;
+        const locations = bootstrap.locations as LocationRes[];
         const tenant = tenantsFromApi([hit], locations)[0];
         if (!tenant) return null;
         upsertTenant(tenant);

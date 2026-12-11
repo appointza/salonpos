@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/useAuth";
 
-const title = "Platform console — Luxe Salon CRM";
+const title = "Platform console";
 const description = "SUPER_ADMIN console: all organizations, admins, subscription plans, payments and platform analytics.";
 
 export function PlatformPage() {

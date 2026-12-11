@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import type { EntityId } from "@/ids";
 import type { Db, Row } from "@/store";
-import { useData } from "@/store";
+import { useDataOptional } from "@/store";
 import { useTenant } from "@/tenant";
 
 export const CUSTOMER_TIERS = ["Bronze", "Silver", "Gold", "Platinum"] as const;
@@ -25,6 +25,8 @@ export type RewardDistributionConfig = {
   scratch: TierWeights;
   customerTier: TierWeights;
   tierGames: TierGames;
+  /** Visits + lifetime spend to reach each loyalty tier (points not used here). */
+  tierThresholds: TierVisitThresholds;
   /** Days a won prize or issued offer stays usable at POS. */
   offerValidityDays: number;
 };
@@ -45,11 +47,21 @@ export const DEFAULT_TIER_GAMES: TierGames = {
   Platinum: { channel: "wheel", scratchCount: 0, wheelCount: 1 },
 };
 
+export type TierVisitThresholds = Record<CustomerTier, { minVisits: number; minSpend: number }>;
+
+export const DEFAULT_TIER_THRESHOLDS: TierVisitThresholds = {
+  Bronze: { minVisits: 0, minSpend: 0 },
+  Silver: { minVisits: 3, minSpend: 3000 },
+  Gold: { minVisits: 8, minSpend: 12000 },
+  Platinum: { minVisits: 15, minSpend: 30000 },
+};
+
 export const DEFAULT_REWARD_DISTRIBUTION: RewardDistributionConfig = {
   wheel: weightsFromGames(DEFAULT_TIER_GAMES, "wheel"),
   scratch: weightsFromGames(DEFAULT_TIER_GAMES, "scratch"),
   customerTier: { Bronze: 40, Silver: 35, Gold: 20, Platinum: 5 },
   tierGames: { ...DEFAULT_TIER_GAMES },
+  tierThresholds: { ...DEFAULT_TIER_THRESHOLDS },
   offerValidityDays: DEFAULT_OFFER_VALIDITY_DAYS,
 };
 
@@ -125,6 +137,7 @@ function weightsFromGames(games: TierGames, side: "scratch" | "wheel"): TierWeig
 export function applyTierGames(config: RewardDistributionConfig): RewardDistributionConfig {
   return {
     ...config,
+    tierThresholds: config.tierThresholds ?? { ...DEFAULT_TIER_THRESHOLDS },
     offerValidityDays: normalizeOfferValidityDays(config.offerValidityDays),
     wheel: weightsFromGames(config.tierGames, "wheel"),
     scratch: weightsFromGames(config.tierGames, "scratch"),
@@ -187,8 +200,49 @@ export function tierWeightPercents(weights: TierWeights) {
 }
 
 export function rewardTierOf(item: Row): CustomerTier {
-  const tier = String(item["rewardTier"] ?? item["tier"] ?? "Silver");
-  return (CUSTOMER_TIERS.includes(tier as CustomerTier) ? tier : "Silver") as CustomerTier;
+  const tier = String(item["rewardTier"] ?? item["tier"] ?? "Bronze");
+  return (CUSTOMER_TIERS.includes(tier as CustomerTier) ? tier : "Bronze") as CustomerTier;
+}
+
+export function tierRank(tier: string): number {
+  const idx = CUSTOMER_TIERS.indexOf(tier as CustomerTier);
+  return idx >= 0 ? idx : 0;
+}
+
+/** Guest may only win prizes at or below their loyalty tier. */
+export function rewardsEligibleForGuestTier(items: Row[], guestTier: string): Row[] {
+  const cap = tierRank(guestTier || "Bronze");
+  return items.filter((item) => tierRank(rewardTierOf(item)) <= cap);
+}
+
+export function readTierThresholds(orgRow: Row | undefined | null): TierVisitThresholds {
+  if (!orgRow) return { ...DEFAULT_TIER_THRESHOLDS };
+  const customerRaw = orgRow[CHANNEL_FIELDS.customerTier];
+  if (typeof customerRaw !== "string" || !customerRaw.trim()) return { ...DEFAULT_TIER_THRESHOLDS };
+  try {
+    const parsed = JSON.parse(customerRaw) as { thresholds?: Partial<Record<CustomerTier, { minVisits?: number; minSpend?: number }>> };
+    const next = { ...DEFAULT_TIER_THRESHOLDS };
+    for (const tier of CUSTOMER_TIERS) {
+      const row = parsed?.thresholds?.[tier];
+      if (!row) continue;
+      next[tier] = {
+        minVisits: Math.max(0, Math.floor(Number(row.minVisits) || 0)),
+        minSpend: Math.max(0, Math.floor(Number(row.minSpend) || 0)),
+      };
+    }
+    return next;
+  } catch {
+    return { ...DEFAULT_TIER_THRESHOLDS };
+  }
+}
+
+export function resolveVisitBasedTier(visits: number, lifetimeSpend: number, thresholds: TierVisitThresholds): CustomerTier {
+  let tier: CustomerTier = "Bronze";
+  for (const candidate of CUSTOMER_TIERS) {
+    const rule = thresholds[candidate];
+    if (visits >= rule.minVisits && lifetimeSpend >= rule.minSpend) tier = candidate;
+  }
+  return tier;
 }
 
 /** Repeat slices by settings weight so the wheel graphic matches odds. */
@@ -202,8 +256,13 @@ export function expandByTierWeight(items: Row[], tierWeights: TierWeights): Row[
 }
 
 /** Weighted pick: item.winWeight × settings tier weight for item.rewardTier. */
-export function pickTierWeightedReward(items: Row[], tierWeights: TierWeights): Row | null {
-  const active = items.filter((s) => String(s["active"] ?? "Yes") !== "No");
+export function pickTierWeightedReward(
+  items: Row[],
+  tierWeights: TierWeights,
+  guestTier?: string,
+): Row | null {
+  let active = items.filter((s) => String(s["active"] ?? "Yes") !== "No");
+  if (guestTier) active = rewardsEligibleForGuestTier(active, guestTier);
   if (active.length === 0) return null;
 
   const scored = active.map((item) => {
@@ -274,6 +333,7 @@ export function readRewardDistribution(orgRow: Row | undefined | null): RewardDi
     return applyTierGames({
       ...DEFAULT_REWARD_DISTRIBUTION,
       tierGames: { ...DEFAULT_TIER_GAMES },
+      tierThresholds: { ...DEFAULT_TIER_THRESHOLDS },
       offerValidityDays: DEFAULT_OFFER_VALIDITY_DAYS,
     });
   }
@@ -299,6 +359,7 @@ export function readRewardDistribution(orgRow: Row | undefined | null): RewardDi
     scratch,
     customerTier: parseWeights(customerRaw, DEFAULT_REWARD_DISTRIBUTION.customerTier),
     tierGames,
+    tierThresholds: readTierThresholds(orgRow),
     offerValidityDays,
   });
 }
@@ -311,6 +372,7 @@ export function serializeRewardDistribution(config: RewardDistributionConfig) {
     [CHANNEL_FIELDS.customerTier]: JSON.stringify({
       ...normalizeTierWeights(applied.customerTier, DEFAULT_REWARD_DISTRIBUTION.customerTier),
       games: applied.tierGames,
+      thresholds: applied.tierThresholds,
       offerValidityDays: normalizeOfferValidityDays(applied.offerValidityDays),
     }),
   };
@@ -318,7 +380,9 @@ export function serializeRewardDistribution(config: RewardDistributionConfig) {
 
 export function useRewardDistribution() {
   const { orgId } = useTenant();
-  const { allRows, update } = useData();
+  const ctx = useDataOptional();
+  const allRows = ctx?.allRows ?? {};
+  const update = ctx?.update;
 
   const orgRow = useMemo(
     () => (allRows["organizations"] ?? []).find((r) => String(r["orgId"]) === String(orgId)),
@@ -329,7 +393,7 @@ export function useRewardDistribution() {
 
   const save = useCallback(
     (next: RewardDistributionConfig) => {
-      if (!orgRow) return;
+      if (!orgRow || !update) return;
       update("organizations", String(orgRow.id), {
         ...orgRow,
         ...serializeRewardDistribution(next),

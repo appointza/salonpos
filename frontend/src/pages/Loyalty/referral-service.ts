@@ -7,6 +7,7 @@ import { referralCodeFor } from "@/pages/LoyaltyQr/qr-loyalty";
 import { findCouponSchemeByCode } from "@/pages/Coupons/coupon-engine";
 import { findVoucherByCode } from "@/pages/Coupons/voucher-local";
 import { customerService } from "@/services/customer.service";
+import { publicSalonService } from "@/services/public-salon.service";
 import { postLoyaltyTransaction, type LoyaltyStore } from "@/pages/Loyalty/loyalty-service";
 import { readReferralRules, referralRewardLabel, type ReferralRules } from "@/pages/Loyalty/referral-settings";
 import { WHEEL_SPINS } from "@/pages/PrizeWheel/wheel-service";
@@ -49,7 +50,22 @@ export type WalkInCodeResult = {
   reason?: string;
   /** Referral reward will actually be granted (first service booking, new to shop, once). */
   applies?: boolean;
+  /** Timed out waiting on server validation — guest can still proceed. */
+  timedOut?: boolean;
+  guestOfferTitle?: string;
+  guestOfferSegment?: string;
 };
+
+const VALIDATE_WALK_IN_TIMEOUT_MS = 2_000;
+
+function withTimeout<T>(promise: Promise<T>, ms = VALIDATE_WALK_IN_TIMEOUT_MS): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      window.setTimeout(() => reject(new Error("validate-walk-in-timeout")), ms);
+    }),
+  ]);
+}
 
 const SKIP_APPT_STATUS = new Set(["cancelled", "canceled", "no-show", "no show"]);
 
@@ -216,22 +232,35 @@ export async function validateWalkInCode(
   code: string,
   guestPhone = "",
   publicGuest = false,
-  shop?: { locationId?: EntityId; hasService?: boolean },
+  shop?: { locationId?: EntityId; hasService?: boolean; publicSalonSlug?: string },
 ): Promise<WalkInCodeResult> {
   const local = validateWalkInCodeLocal(db, orgId, code, guestPhone, shop);
   if (!codeKey(code) || local.ok) return local;
 
   try {
-    const res = await customerService.validateWalkInCode(
-      { orgId: Number(orgId) || 0, code: codeKey(code), guestPhone },
-      publicGuest,
-    );
+    const slug = shop?.publicSalonSlug?.trim();
+    const res = slug
+      ? await withTimeout(
+          publicSalonService.validateWalkInCode(slug, {
+            orgId: Number(orgId) || 0,
+            code: codeKey(code),
+            guestPhone,
+          }),
+        )
+      : await withTimeout(
+          customerService.validateWalkInCode(
+            { orgId: Number(orgId) || 0, code: codeKey(code), guestPhone },
+            publicGuest,
+          ),
+        );
     if (!res) return local;
     return {
       ok: !!res.ok,
       kind: res.kind === "coupon" || res.kind === "referral" ? res.kind : undefined,
       label: res.label || undefined,
       reason: res.reason || undefined,
+      guestOfferTitle: res.guestOfferTitle || undefined,
+      guestOfferSegment: res.guestOfferSegment || undefined,
       applies:
         res.kind === "referral"
           ? canClaimReferralAtShop(db, {
@@ -242,7 +271,16 @@ export async function validateWalkInCode(
             }).ok
           : undefined,
     };
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.message === "validate-walk-in-timeout") {
+      return {
+        ok: true,
+        kind: "referral",
+        label: "Referral code on file — we couldn't verify right now; you can still book.",
+        timedOut: true,
+        applies: undefined,
+      };
+    }
     return local;
   }
 }
@@ -261,7 +299,12 @@ export async function persistCustomerReferralCode(
   const code = ensureCustomerReferralCode(customer);
   if (!code) return "";
   if (String(customer["referralCode"] ?? "").trim() === code) return code;
-  await update("customers", customer.id, { ...customer, referralCode: code });
+  await update("customers", customer.id, {
+    id: customer.id,
+    orgId: customer["orgId"],
+    locationId: customer["locationId"],
+    referralCode: code,
+  });
   return code;
 }
 

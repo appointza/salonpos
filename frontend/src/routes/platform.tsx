@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PlatformPage } from "@/pages/Platform/Platform";
 
-const title = "Platform console — Luxe Salon CRM";
+const title = "Platform console";
 const description = "SUPER_ADMIN console: all organizations, admins, subscription plans, payments and platform analytics.";
 
 export const Route = createFileRoute("/platform")({

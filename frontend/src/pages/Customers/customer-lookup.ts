@@ -114,6 +114,18 @@ export function getCustomerById(db: Db, customerId: EntityId) {
   return (db["customers"] ?? []).find((c) => String(c.id) === String(customerId)) ?? null;
 }
 
+export function customerDisplayName(db: Db, customerId: EntityId) {
+  const id = String(customerId ?? "").trim();
+  if (!id || id === "0") return "Unknown customer";
+  const customer = getCustomerById(db, customerId);
+  const name = String(customer?.["name"] ?? "").trim();
+  if (name) return name;
+  const phone = String(customer?.["phone"] ?? "").trim();
+  if (phone) return phone;
+  return "Deleted customer";
+}
+
+/** @deprecated Use customerDisplayName */
 export function customerName(db: Db, customerId: EntityId) {
-  return String(getCustomerById(db, customerId)?.["name"] ?? customerId);
+  return customerDisplayName(db, customerId);
 }

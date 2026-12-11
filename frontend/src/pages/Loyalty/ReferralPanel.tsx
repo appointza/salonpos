@@ -23,6 +23,7 @@ export function ReferralPanel() {
   const { rules, save } = useReferralRules();
   const { allRows } = useData();
   const { rows: services } = useCollection("services");
+  useCollection("customers", { refetchOnMount: true });
   const [form, setForm] = useState<ReferralRules>(rules);
 
   useEffect(() => setForm(rules), [rules]);
@@ -42,9 +43,9 @@ export function ReferralPanel() {
         <h2 className="font-display text-lg">Referral</h2>
       </div>
       <p className="mt-1 text-sm text-muted-foreground">
-        Guests who send a new customer to this salon earn an offer you choose. The code applies once, only on that
-        guest&apos;s first service booking at this shop — not on walk-in check-in, membership-only, or a return visit.
-        The reward sits on the referrer&apos;s next POS bill (or as points).
+        Guests who send a new customer earn an offer you choose. New guests enter the code on online booking; staff can
+        also apply it when creating that guest&apos;s first appointment. It does not apply at walk-in check-in alone,
+        membership-only visits, or return visits. The reward sits on the referrer&apos;s next POS bill (or as points).
       </p>
       <Separator className="my-4" />
       <div className="flex items-center gap-3">
@@ -135,7 +136,7 @@ export function ReferralPanel() {
             {referrers.length === 0 ? (
               <tr>
                 <td className="px-3 py-6 text-muted-foreground" colSpan={5}>
-                  No referrals yet. Guests enter a code at walk-in or online booking.
+                  No referrals yet. New guests enter a code on online booking for their first service.
                 </td>
               </tr>
             ) : (

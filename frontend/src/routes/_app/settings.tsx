@@ -1,7 +1,8 @@
+import { useLayoutEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "@/pages/Settings/Settings";
 
-const title = "Settings — Luxe Salon CRM";
+const title = "Settings — Krios";
 const description = "Configure loyalty point conversion and the Meta WhatsApp Business API.";
 
 export const Route = createFileRoute("/_app/settings")({
@@ -16,5 +17,10 @@ export const Route = createFileRoute("/_app/settings")({
       { property: "og:description", content: description },
     ],
   }),
-  component: Page,
+  component: function SettingsRoute() {
+    useLayoutEffect(() => {
+      document.title = title;
+    }, []);
+    return <Page />;
+  },
 });

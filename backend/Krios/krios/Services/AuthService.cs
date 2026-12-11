@@ -16,19 +16,22 @@ namespace Krios.Services.Krios
         private readonly IMemoryCache memoryCache;
         private readonly OtpMailer otpMailer;
         private readonly IHostEnvironment hostEnvironment;
+        private readonly JwtTokenService jwtTokenService;
 
         public AuthService(
             IDbProvider dbprovider,
             CustomCryptography cryptography,
             IMemoryCache memoryCache,
             OtpMailer otpMailer,
-            IHostEnvironment hostEnvironment)
+            IHostEnvironment hostEnvironment,
+            JwtTokenService jwtTokenService)
         {
             this.dbprovider = dbprovider;
             this.cryptography = cryptography;
             this.memoryCache = memoryCache;
             this.otpMailer = otpMailer;
             this.hostEnvironment = hostEnvironment;
+            this.jwtTokenService = jwtTokenService;
         }
 
         public async Task<AuthIdentifyRes> Identify(AuthIdentifyReq req)
@@ -49,7 +52,6 @@ namespace Krios.Services.Krios
                 {
                     accountType = "organization",
                     hasPassword = HasPassword(user.passwordhash),
-                    name = user.name.Trim(),
                     email = CredentialUtil.NormalizeEmail(user.email),
                     phone = PhoneUtil.Normalize(user.phone),
                     maskedPhone = PhoneUtil.Mask(user.phone),
@@ -73,7 +75,6 @@ namespace Krios.Services.Krios
                     {
                         accountType = "organization",
                         hasPassword = HasPassword(orgUser.passwordhash),
-                        name = orgUser.name.Trim(),
                         email = CredentialUtil.NormalizeEmail(orgUser.email),
                         phone = phone,
                         maskedPhone = PhoneUtil.Mask(phone),
@@ -394,7 +395,7 @@ namespace Krios.Services.Krios
 
             var org = await GetOrganization(db, user.orgId);
             var orgId = org != null && org.orgId > 0 ? org.orgId : (org?.id > 0 ? org.id : user.orgId);
-            return new UserLoginRes
+            var resetRes = new UserLoginRes
             {
                 userId = user.id,
                 email = userEmail,
@@ -408,6 +409,8 @@ namespace Krios.Services.Krios
                 mustChangePassword = false,
                 language = UserLanguageSchema.Normalize(user.language),
             };
+            jwtTokenService.AttachToLogin(resetRes);
+            return resetRes;
         }
 
         private static string OtpCacheKey(string value) => $"auth-otp:{value}";
@@ -436,9 +439,9 @@ namespace Krios.Services.Krios
 
         private static string CustomerEmail(string phone) => $"{phone}@salon.customer";
 
-        private static UserLoginRes BuildCustomerLoginRes(long userId, string email, string name, string phone, string? language = null)
+        private UserLoginRes BuildCustomerLoginRes(long userId, string email, string name, string phone, string? language = null)
         {
-            return new UserLoginRes
+            var res = new UserLoginRes
             {
                 userId = userId,
                 email = email,
@@ -451,6 +454,8 @@ namespace Krios.Services.Krios
                 organizationSlug = "",
                 language = UserLanguageSchema.Normalize(language),
             };
+            jwtTokenService.AttachToLogin(res);
+            return res;
         }
 
         private static async Task<User?> FindOrganizationUserByPhone(IDb db, string phone)

@@ -1,4 +1,12 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+
+export type CrudValidateResult = string | Record<string, string> | null;
+
+function splitValidate(err: CrudValidateResult): { form: string | null; fields: Record<string, string> } {
+  if (!err) return { form: null, fields: {} };
+  if (typeof err === "string") return { form: err, fields: {} };
+  return { form: null, fields: err };
+}
 import { Plus, Pencil, Trash2, Search, Download, Save } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -142,6 +150,11 @@ export function CrudPage({
   inlineEditable = true,
   inlineSaveMode = "manual",
   rowActions,
+  filterRow,
+  searchFields,
+  rowNavigate,
+  resolveOutletName,
+  refetchOnMount = true,
 }: {
   module: ModuleDef;
   extraFields?: (ctx: {
@@ -154,7 +167,7 @@ export function CrudPage({
   newButtonLabel?: string;
   prepareNew?: (row: Row) => Row;
   prepareEdit?: (row: Row) => Row;
-  validate?: (row: Row, isNew: boolean) => string | null;
+  validate?: (row: Row, isNew: boolean) => CrudValidateResult;
   displayValue?: (field: Field, row: Row) => string | undefined;
   renderCell?: (field: Field, row: Row, text: string) => ReactNode;
   renderFormField?: (
@@ -177,12 +190,24 @@ export function CrudPage({
   /** manual = edit in the row, then Save. auto = write each cell change immediately. */
   inlineSaveMode?: "auto" | "manual";
   rowActions?: (row: Row) => ReactNode;
+  /** Hide invalid or migrated rows from list views (still stored in DB). */
+  filterRow?: (row: Row) => boolean;
+  /** Extra strings included in table search (e.g. customer phone on invoices). */
+  searchFields?: (row: Row) => string[];
+  /** Navigate when clicking the row (action cells should stop propagation). */
+  rowNavigate?: (row: Row) => void;
+  /** Outlet column label when locationId does not resolve yet. */
+  resolveOutletName?: (row: Row) => string;
+  /** When false, parent should reload this collection (avoids triple fetch on tab pages). */
+  refetchOnMount?: boolean;
 }) {
-  const { rows, create, update, remove } = useCollection(module.key, { refetchOnMount: true });
+  const { rows, create, update, remove, loading: collectionLoading } = useCollection(module.key, { refetchOnMount });
   const t = useT();
   const noun = recordNoun(module);
   const { rows: franchiseRows } = useCollection("franchises");
-  const { org, location, locationId, scopeLabel } = useTenant();
+  const { org, location, locationId, scopeLabel, loading: tenantLoading } = useTenant();
+  const listPending =
+    collectionLoading || (tenantLoading && Number(org.orgId) > 0 && rows.length === 0) || (tenantLoading && !org.orgId);
   const { user } = useAuth();
   const lockAssignedLocation = user?.role === "STYLIST" && Boolean(user.locationId || location?.locationId);
   const { canEditHere } = usePermissions();
@@ -217,6 +242,15 @@ export function CrudPage({
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [draftRows, setDraftRows] = useState<Record<string, Row>>({});
   const [savingRowId, setSavingRowId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!editing) {
+      setFormError(null);
+      setFieldErrors({});
+    }
+  }, [editing]);
 
   const tableFields = module.fields.filter((f) => f.table && !(hasModuleOutlet && f.name === "outlet"));
   const formFields = module.fields.filter((f) => f.form !== false && !(hasModuleOutlet && f.name === "outlet"));
@@ -225,14 +259,16 @@ export function CrudPage({
   const canDeleteHere = canDelete && allowMutate;
   const showActions = Boolean(rowActions) || (canEditHereRow || readOnly) || (canDeleteHere && !readOnly);
   const cellText = (field: Field, row: Row) => displayValue?.(field, row) ?? formatValue(field, row[field.name]);
+  const visibleRows = useMemo(() => (filterRow ? rows.filter(filterRow) : rows), [rows, filterRow]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) => {
+    if (!q) return visibleRows;
+    return visibleRows.filter((r) => {
       if (Object.values(r).some((v) => String(v).toLowerCase().includes(q))) return true;
+      if (searchFields?.(r).some((v) => v.toLowerCase().includes(q))) return true;
       return tableFields.some((f) => cellText(f, r).toLowerCase().includes(q));
     });
-  }, [rows, query, tableFields, displayValue]);
+  }, [visibleRows, query, tableFields, displayValue, searchFields]);
 
   function openNew(overrides?: Partial<Row>) {
     setIsNew(true);
@@ -253,11 +289,14 @@ export function CrudPage({
   async function save() {
     if (!editing) return;
     const payload = prepareSave ? prepareSave(applyOutletFields(editing)) : applyOutletFields(editing);
-    const err = validate?.(payload, isNew);
-    if (err) {
-      toast.error(err);
+    const { form, fields } = splitValidate(validate?.(payload, isNew) ?? null);
+    if (form || Object.keys(fields).length) {
+      setFormError(form);
+      setFieldErrors(fields);
       return;
     }
+    setFormError(null);
+    setFieldErrors({});
     const id = String(payload.id);
     try {
       if (isNew) {
@@ -322,9 +361,9 @@ export function CrudPage({
     const draft = draftRows[id];
     if (!draft || !isRowDirty(row)) return;
     const payload = prepareSave ? prepareSave(applyOutletFields(draft)) : applyOutletFields(draft);
-    const err = validate?.(payload, false);
-    if (err) {
-      toast.error(err);
+    const { form, fields } = splitValidate(validate?.(payload, false) ?? null);
+    if (form || Object.keys(fields).length) {
+      toast.error(form ?? Object.values(fields)[0] ?? "Fix the form errors");
       return;
     }
     setSavingRowId(id);
@@ -443,11 +482,17 @@ export function CrudPage({
             />
           </div>
           <p className="text-xs tracking-wide text-muted-foreground uppercase">
-            {t("{filtered} of {total} records", { filtered: filtered.length, total: rows.length })}
+            {t("{filtered} of {total} records", { filtered: filtered.length, total: visibleRows.length })}
           </p>
         </div>
 
-        {filtered.length === 0 ? (
+        {listPending && rows.length === 0 ? (
+          <div className="space-y-3 p-4 animate-pulse">
+            <div className="h-10 rounded bg-muted" />
+            <div className="h-10 rounded bg-muted" />
+            <div className="h-10 rounded bg-muted" />
+          </div>
+        ) : filtered.length === 0 ? (
           <p className="py-12 text-center text-sm text-muted-foreground">{t("No records found.")}</p>
         ) : view === "card" ? (
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -463,29 +508,31 @@ export function CrudPage({
                       <p className="mt-0.5 text-xs text-muted-foreground">{locName(row["locationId"])}</p>
                     </div>
                     {showActions && (
-                    <div className="flex shrink-0 items-center">
+                    <div className="flex shrink-0 items-center gap-0.5">
                       {rowActions?.(row)}
                       {(canEditHereRow || readOnly) && (
                       <Button
                         variant="ghost"
                         size="icon"
+                        className="size-9"
                         aria-label={`${readOnly ? "View" : "Edit"} ${String(row.id)}`}
                         onClick={() => {
                           setIsNew(false);
                           setEditing(prepareEdit ? prepareEdit({ ...row }) : { ...row });
                         }}
                       >
-                        <Pencil className="size-4" />
+                        <Pencil className="size-5" />
                       </Button>
                       )}
                       {canDeleteHere && !readOnly && (
                       <Button
                         variant="ghost"
                         size="icon"
+                        className="ml-1 size-9 border-l border-border pl-1 text-destructive hover:text-destructive"
                         aria-label={`Delete ${String(row.id)}`}
                         onClick={() => setDeleteId(String(row.id))}
                       >
-                        <Trash2 className="size-4" />
+                        <Trash2 className="size-5" />
                       </Button>
                       )}
                     </div>
@@ -533,9 +580,15 @@ export function CrudPage({
                   const displayRow = effectiveRow(row);
                   const dirty = isRowDirty(row);
                   return (
-                  <TableRow key={String(row.id)} className={dirty ? "bg-primary/5" : undefined}>
+                  <TableRow
+                    key={String(row.id)}
+                    className={dirty ? "bg-primary/5" : rowNavigate ? "cursor-pointer hover:bg-muted/40" : undefined}
+                    onClick={rowNavigate ? () => rowNavigate(displayRow) : undefined}
+                  >
                     <TableCell className="font-mono text-xs text-muted-foreground">{String(row.id)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{locName(displayRow["locationId"])}</TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
+                      {resolveOutletName?.(displayRow) ?? locName(displayRow["locationId"])}
+                    </TableCell>
                     {tableFields.map((f) => {
                       const text = cellText(f, displayRow);
                       const inline = renderInlineCell(f, row, text);
@@ -548,43 +601,47 @@ export function CrudPage({
                       );
                     })}
                     {showActions && (
-                    <TableCell className="text-right whitespace-nowrap">
-                      {rowActions?.(displayRow)}
-                      {showRowSave && (
-                        <Button
-                          variant="default"
-                          size="sm"
-                          className="mr-1 h-8"
-                          disabled={!dirty || savingRowId === String(row.id)}
-                          onClick={() => void saveRow(row)}
-                        >
-                          <Save className="size-3.5" />
-                          {savingRowId === String(row.id) ? t("Saving…") : t("Save")}
-                        </Button>
-                      )}
-                      {(canEditHereRow || readOnly) && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`${readOnly ? "View" : "Edit"} ${String(row.id)}`}
-                        onClick={() => {
-                          setIsNew(false);
-                          setEditing(prepareEdit ? prepareEdit({ ...row }) : { ...row });
-                        }}
-                      >
-                        <Pencil className="size-4" />
-                      </Button>
-                      )}
-                      {canDeleteHere && !readOnly && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={`Delete ${String(row.id)}`}
-                        onClick={() => setDeleteId(String(row.id))}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                      )}
+                    <TableCell className="text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <div className="inline-flex items-center justify-end gap-0.5">
+                        {rowActions?.(displayRow)}
+                        {showRowSave && (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="mr-1 h-9"
+                            disabled={!dirty || savingRowId === String(row.id)}
+                            onClick={() => void saveRow(row)}
+                          >
+                            <Save className="size-4" />
+                            {savingRowId === String(row.id) ? t("Saving…") : t("Save")}
+                          </Button>
+                        )}
+                        {(canEditHereRow || readOnly) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-9"
+                            aria-label={`${readOnly ? "View" : "Edit"} ${String(row.id)}`}
+                            onClick={() => {
+                              setIsNew(false);
+                              setEditing(prepareEdit ? prepareEdit({ ...row }) : { ...row });
+                            }}
+                          >
+                            <Pencil className="size-5" />
+                          </Button>
+                        )}
+                        {canDeleteHere && !readOnly ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="ml-1 size-9 border-l border-border pl-1 text-destructive hover:text-destructive"
+                            aria-label={`Delete ${String(row.id)}`}
+                            onClick={() => setDeleteId(String(row.id))}
+                          >
+                            <Trash2 className="size-5" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                     )}
                   </TableRow>
@@ -666,10 +723,23 @@ export function CrudPage({
                     {f.type === "select" ? (
                       <Select
                         value={selected}
-                        onValueChange={(v) => setEditing({ ...editing, [f.name]: v })}
+                        onValueChange={(v) => {
+                          if (fieldErrors[f.name]) {
+                            setFieldErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy[f.name];
+                              return copy;
+                            });
+                          }
+                          setEditing({ ...editing, [f.name]: v });
+                        }}
                         disabled={locked}
                       >
-                        <SelectTrigger id={f.name} className="w-full">
+                        <SelectTrigger
+                          id={f.name}
+                          aria-invalid={Boolean(fieldErrors[f.name])}
+                          className={`w-full${fieldErrors[f.name] ? " border-destructive" : ""}`}
+                        >
                           <SelectValue placeholder={t("Select…")} />
                         </SelectTrigger>
                         <SelectContent>
@@ -685,7 +755,18 @@ export function CrudPage({
                         id={f.name}
                         value={String(value)}
                         disabled={locked}
-                        onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })}
+                        aria-invalid={Boolean(fieldErrors[f.name])}
+                        className={fieldErrors[f.name] ? "border-destructive" : undefined}
+                        onChange={(e) => {
+                          if (fieldErrors[f.name]) {
+                            setFieldErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy[f.name];
+                              return copy;
+                            });
+                          }
+                          setEditing({ ...editing, [f.name]: e.target.value });
+                        }}
                       />
                     ) : (
                       <Input
@@ -705,12 +786,21 @@ export function CrudPage({
                         placeholder={f.type === "password" && !isNew ? "Leave blank to keep current" : undefined}
                         value={String(value)}
                         disabled={locked}
+                        aria-invalid={Boolean(fieldErrors[f.name])}
+                        className={fieldErrors[f.name] ? "border-destructive" : undefined}
                         onChange={(e) => {
                           let next: string | number = e.target.value;
                           if (f.type === "number") next = Number(e.target.value);
                           else if (f.name === "email") next = cleanEmail(e.target.value);
                           else if (f.name === "password") next = cleanPassword(e.target.value);
                           else if (f.name === "phone") next = e.target.value.replace(/\s+/g, "");
+                          if (fieldErrors[f.name]) {
+                            setFieldErrors((prev) => {
+                              const copy = { ...prev };
+                              delete copy[f.name];
+                              return copy;
+                            });
+                          }
                           setEditing({
                             ...editing,
                             [f.name]: next,
@@ -718,6 +808,11 @@ export function CrudPage({
                         }}
                       />
                     )}
+                    {fieldErrors[f.name] ? (
+                      <p className="mt-1 text-xs text-destructive" role="alert">
+                        {fieldErrors[f.name]}
+                      </p>
+                    ) : null}
                   </div>
                 );
               })}
@@ -726,13 +821,22 @@ export function CrudPage({
               ) : null}
             </div>
           )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              {readOnly ? t("Close") : t("Cancel")}
-            </Button>
-            {!readOnly && (
-              <Button onClick={save}>{isNew ? t("Create {name}", { name: t(noun) }) : t("Save changes")}</Button>
-            )}
+          <DialogFooter className="flex-col gap-2 sm:flex-col sm:space-x-0">
+            {formError ? (
+              <p className="w-full text-left text-sm text-destructive" role="alert">
+                {formError}
+              </p>
+            ) : null}
+            <div className="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setEditing(null)}>
+                {readOnly ? t("Close") : t("Cancel")}
+              </Button>
+              {!readOnly && (
+                <Button onClick={() => void save()}>
+                  {isNew ? t("Create {name}", { name: t(noun) }) : t("Save changes")}
+                </Button>
+              )}
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -742,7 +846,7 @@ export function CrudPage({
           <AlertDialogHeader>
             <AlertDialogTitle>{t("Delete this record?")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("{id} will be removed from the demo dataset. You can restore everything from the dashboard.", {
+              {t("Record {id} will be permanently removed for this salon. This cannot be undone.", {
                 id: deleteId ?? "",
               })}
             </AlertDialogDescription>

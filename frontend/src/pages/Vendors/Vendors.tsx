@@ -26,5 +26,10 @@ const module: ModuleDef = {
 };
 
 export function Page() {
-  return <CrudPage module={module} />;
+  return (
+    <CrudPage
+      module={module}
+      validate={(row) => (String(row["name"] ?? "").trim() ? null : "Vendor name is required.")}
+    />
+  );
 }

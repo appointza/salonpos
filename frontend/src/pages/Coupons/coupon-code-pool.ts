@@ -94,6 +94,24 @@ export function hasCodePoolConfigured(coupon: Row) {
 }
 
 export function couponPoolStats(db: Db, couponId: EntityId, scheme?: CouponRule | Row): CouponPoolStats {
+  const row = scheme as Row | undefined;
+  if (row && Number(row.poolTotal) > 0) {
+    const total = Number(row.poolTotal);
+    const used = Number(row.poolUsed ?? 0);
+    const available = Number(row.poolAvailable ?? 0);
+    const expired = Number(row.poolExpired ?? 0);
+    const cancelled = Number(row.poolCancelled ?? 0);
+    return {
+      total,
+      used,
+      unused: available + Math.max(0, total - used - available - expired - cancelled),
+      available,
+      issued: Math.max(0, total - used - available - expired - cancelled),
+      expired,
+      cancelled,
+      remaining: available,
+    };
+  }
   const rows = poolCodesForCoupon(db, couponId);
   const expected = scheme ? couponQuantity(scheme as Row) : rows.length;
   let used = 0;
@@ -154,10 +172,18 @@ export function listCouponPoolCodes(
     .sort((a, b) => a.poolIndex - b.poolIndex || a.code.localeCompare(b.code));
 }
 
+/** Pool codes for auto-generated schemes are created only on the server (Voucher/Save). */
+export function serverGeneratesCodePool(coupon: Row) {
+  return shouldGenerateCodePool(coupon) && String(coupon["autoGenerateCodes"] ?? "Yes") !== "No";
+}
+
 export async function syncCouponCodePool(
   store: { db: Db; create: (collection: string, row: Row) => Promise<Row | void> | Row | void },
   coupon: Row,
 ): Promise<{ generated: number; total: number }> {
+  if (serverGeneratesCodePool(coupon)) {
+    return { generated: 0, total: poolCodesForCoupon(store.db, coupon.id).length };
+  }
   if (!shouldGenerateCodePool(coupon)) return { generated: 0, total: 0 };
 
   const couponId = coupon.id;

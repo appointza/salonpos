@@ -67,6 +67,7 @@ const STRING_ENTITY_FIELDS = new Set([
   "whatsappPhoneNumberId",
   "whatsappBusinessAccountId",
   "whatsappDisplayNumber",
+  "imageId",
   "whatsappApiKey",
   "whatsappWebhookToken",
   "whatsappApiVersion",

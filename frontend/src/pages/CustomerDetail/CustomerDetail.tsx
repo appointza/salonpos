@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -26,14 +26,68 @@ import { toRow } from "@/entity-row";
 import type { Row } from "@/store";
 import { customerService } from "@/services/customer.service";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
-import { ensureCustomerReferralCode, persistCustomerReferralCode } from "@/pages/Loyalty/referral-service";
+import { ensureCustomerReferralCode } from "@/pages/Loyalty/referral-service";
+import { orgPublicSlug } from "@/pages/Loyalty/referral-share-url";
+import { getCustomerRewardOptions, rewardCustomerIds } from "@/pages/Loyalty/rewards/reward-quote";
 
 export function CustomerDetailPage() {
   const { view } = useListView();
   const { customerId } = useParams({ from: "/_app/customers/$customerId" });
-  const { allRows, applyCache, update } = useApi();
+  const { allRows, applyCache, update, reloadCollections } = useApi();
   const { org } = useTenant();
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingCustomer, setLoadingCustomer] = useState(true);
   const detail = buildCustomerDetail(allRows, customerId);
+
+  useEffect(() => {
+    void reloadCollections(["invoices"]);
+  }, [reloadCollections]);
+
+  useEffect(() => {
+    const cid = Number(customerId);
+    const oid = Number(org.orgId);
+    if (!cid || !oid) {
+      setLoadingCustomer(false);
+      return;
+    }
+    if (detail?.customer) {
+      setLoadError(null);
+      setLoadingCustomer(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingCustomer(true);
+    void customerService.getById(cid).then((res) => {
+      if (cancelled) return;
+      if (!res) {
+        setLoadError(`Customer ${customerId} is not available in this salon.`);
+        return;
+      }
+      setLoadError(null);
+      const row = toRow(res as unknown as Record<string, unknown>);
+      applyCache((prev) => ({
+        ...prev,
+        customers: [row, ...(prev["customers"] ?? []).filter((c) => String(c.id) !== String(cid))],
+      }));
+    }).catch(() => {
+      if (!cancelled) setLoadError(`Customer ${customerId} is not available.`);
+    }).finally(() => {
+      if (!cancelled) setLoadingCustomer(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [customerId, org.orgId, detail?.customer, applyCache]);
+
+  useEffect(() => {
+    void reloadCollections(["wheelSpins", "scratchPlays", "qrOfferRedemptions", "partnerCoupons"]);
+  }, [reloadCollections]);
+
+  useEffect(() => {
+    const refresh = () => void reloadCollections(["customers"]);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [reloadCollections]);
   const [loyaltyRows, setLoyaltyRows] = useState<Row[] | null>(null);
   const [loyaltyPoints, setLoyaltyPoints] = useState<{ balance: number; earned: number; redeemed: number } | null>(null);
 
@@ -74,15 +128,46 @@ export function CustomerDetailPage() {
     };
   }, [org.orgId, customerId, applyCache]);
 
-  useEffect(() => {
-    if (!detail?.customer) return;
-    void persistCustomerReferralCode(update, detail.customer);
-  }, [detail?.customer, update]);
+  const customerRow = detail?.customer ?? null;
+  const claimRewards = useMemo(() => {
+    if (!customerRow) return { wheelSpins: [], scratchPlays: [], offers: [], partners: [] };
+    return getCustomerRewardOptions(allRows, String(customerRow.id), rewardCustomerIds(allRows, customerRow));
+  }, [allRows, customerRow]);
+
+  const unclaimedRewards = useMemo(() => {
+    const lines: { id: string; primary: string }[] = [];
+    for (const w of claimRewards.wheelSpins) {
+      lines.push({ id: `w-${w.id}`, primary: `Wheel · ${String(w["label"] ?? "Prize")}` });
+    }
+    for (const s of claimRewards.scratchPlays) {
+      lines.push({ id: `s-${s.id}`, primary: `Scratch · ${String(s["label"] ?? "Prize")}` });
+    }
+    for (const o of claimRewards.offers) {
+      lines.push({ id: `o-${o.id}`, primary: `Offer · ${String(o["offerTitle"] ?? o.id)}` });
+    }
+    for (const p of claimRewards.partners) {
+      lines.push({
+        id: `p-${p.id}`,
+        primary: `Partner · ${String(p["offer"] ?? p["couponCode"] ?? "Gift")}`,
+      });
+    }
+    return lines;
+  }, [claimRewards]);
+
+  if (loadingCustomer && !detail) {
+    return (
+      <div className="mx-auto max-w-5xl space-y-4 p-4 animate-pulse sm:p-6">
+        <div className="h-8 w-48 rounded bg-muted" />
+        <div className="h-32 rounded-lg bg-muted" />
+        <div className="h-64 rounded-lg bg-muted" />
+      </div>
+    );
+  }
 
   if (!detail) {
     return (
       <div className="space-y-4 py-12 text-center">
-        <p className="text-sm text-muted-foreground">Customer {customerId} was not found.</p>
+        <p className="text-sm text-muted-foreground">{loadError ?? `Customer ${customerId} was not found.`}</p>
         <Button variant="outline" asChild>
           <Link to="/customers">
             <ArrowLeft /> Back to customers
@@ -96,14 +181,6 @@ export function CustomerDetailPage() {
     detail;
   const pointsDisplay = loyaltyPoints ?? points;
   const loyaltyLedger = loyaltyRows ?? loyaltyTransactions;
-  const unclaimedRewards = [
-    ...wheelSpins
-      .filter((w) => String(w["status"]) === "Pending")
-      .map((w) => ({ id: `w-${w.id}`, primary: `Wheel · ${String(w["label"] ?? "Prize")}` })),
-    ...scratchPlays
-      .filter((w) => String(w["status"]) === "Pending")
-      .map((w) => ({ id: `s-${w.id}`, primary: `Scratch · ${String(w["label"] ?? "Prize")}` })),
-  ];
   const upcoming = appointments.filter((a) => String(a["status"]) !== "Completed" && String(a["status"]) !== "Cancelled");
   const past = appointments.filter((a) => String(a["status"]) === "Completed" || String(a["status"]) === "Cancelled");
 
@@ -161,7 +238,8 @@ export function CustomerDetailPage() {
             className="mt-4"
             code={ensureCustomerReferralCode(customer)}
             salonName={String(org.name ?? "")}
-            orgSlug={org.slug}
+            orgSlug={orgPublicSlug(org)}
+            locationId={customer["locationId"] ?? org.locations[0]?.locationId}
           />
           {customer["notes"] ? (
             <p className="mt-4 rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">{String(customer["notes"])}</p>

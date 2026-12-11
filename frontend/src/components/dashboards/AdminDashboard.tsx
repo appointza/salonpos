@@ -47,7 +47,10 @@ const CHECKLIST = [
 
 export function AdminDashboard() {
   const [period, setPeriod] = useState<ReportPeriod>("month");
-  const { db, reset } = useData();
+  const { db, reset, reloadCollections } = useData();
+  useEffect(() => {
+    void reloadCollections(["invoices"]);
+  }, [reloadCollections]);
   const { org, user, toggleChecklist } = useAuth();
   const { org: tenant, location, locationId, scopeLabel } = useTenant();
   const range = useMemo(() => periodRange(period), [period]);
@@ -68,9 +71,20 @@ export function AdminDashboard() {
     ? (ratings.reduce((s, f) => s + Number(f["rating"] ?? 0), 0) / ratings.length).toFixed(1)
     : "—";
 
+  const outletLabelForInvoice = (inv: (typeof paid)[number]) => {
+    const lid = inv["locationId"];
+    if (lid !== undefined && lid !== null && String(lid) !== "" && String(lid) !== "0") {
+      const hit = tenant.locations.find((l) => String(l.locationId) === String(lid));
+      if (hit?.name) return hit.name;
+    }
+    const raw = String(inv["outlet"] ?? "").trim();
+    if (raw && !/^\d+$/.test(raw) && !raw.includes("|")) return raw;
+    return scopeLabel || "Outlet";
+  };
+
   const byOutlet = Object.values(
     paid.reduce<Record<string, { outlet: string; revenue: number }>>((acc, inv) => {
-      const key = String(inv["outlet"]);
+      const key = outletLabelForInvoice(inv);
       acc[key] = { outlet: key, revenue: (acc[key]?.revenue ?? 0) + Number(inv["total"] ?? 0) };
       return acc;
     }, {}),
@@ -80,6 +94,7 @@ export function AdminDashboard() {
 
   const [origin, setOrigin] = useState("");
   useEffect(() => setOrigin(window.location.origin), []);
+  const isDemoSalon = /demo|sandbox/i.test(tenant.slug) || /demo|sandbox/i.test(tenant.name);
   const bookingUrl = `${origin || "https://kriosapp.com"}/${tenant.slug}`;
   const checkinLoc = location?.locationId ?? tenant.locations[0]?.locationId ?? "loc-bandra";
   const checkinUrl = `${origin || "https://kriosapp.com"}/${tenant.slug}${location ? `?loc=${checkinLoc}` : ""}`;
@@ -163,16 +178,20 @@ export function AdminDashboard() {
           </div>
         }
         actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              reset();
-              toast.success("Demo data restored");
-            }}
-          >
-            <RotateCcw /> Reset demo data
-          </Button>
+          isDemoSalon ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const typed = window.prompt("Type RESET to restore demo data");
+                if (typed !== "RESET") return;
+                reset();
+                toast.success("Demo data restored");
+              }}
+            >
+              <RotateCcw /> Reset demo data
+            </Button>
+          ) : null
         }
       />
 
@@ -204,15 +223,19 @@ export function AdminDashboard() {
             <span className="text-xs text-muted-foreground">{range.label}</span>
           </div>
           <div className="mt-4 h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={byOutlet}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-                <XAxis dataKey="outlet" tick={{ fontSize: 12 }} stroke="var(--color-muted-foreground)" />
-                <YAxis tick={{ fontSize: 12 }} stroke="var(--color-muted-foreground)" />
-                <Tooltip formatter={(v: number) => `₹${Number(v).toLocaleString("en-IN")}`} />
-                <Bar dataKey="revenue" fill="var(--color-primary)" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            {byOutlet.length === 0 ? (
+              <p className="flex h-full items-center justify-center text-sm text-muted-foreground">No revenue yet for this period.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={byOutlet}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+                  <XAxis dataKey="outlet" tick={{ fontSize: 12 }} stroke="var(--color-muted-foreground)" />
+                  <YAxis tick={{ fontSize: 12 }} stroke="var(--color-muted-foreground)" />
+                  <Tooltip formatter={(v: number) => `₹${Number(v).toLocaleString("en-IN")}`} />
+                  <Bar dataKey="revenue" fill="var(--color-primary)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
@@ -285,11 +308,11 @@ export function AdminDashboard() {
           <h2 className="text-base font-semibold tracking-tight">Quick Actions</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              { to: "/services", icon: ClipboardList, color: "bg-orange-100 text-orange-600", title: "Manage Menu", text: "Add, edit, or remove items across categories." },
+              { to: "/services", icon: ClipboardList, color: "bg-orange-100 text-orange-600", title: "Service catalogue", text: "Add, edit, or remove services and combos." },
               { to: "/settings", icon: Palette, color: "bg-blue-100 text-blue-600", title: "Change Style", text: "Modify colors, logo, and branding globally." },
-              { to: "/services", icon: Upload, color: "bg-muted text-muted-foreground", title: "Import Menu", text: "Upload CSV or PDF to generate items automatically." },
+              { to: "/services", icon: Upload, color: "bg-muted text-muted-foreground", title: "Import services", text: "Upload a CSV to bulk-add your service catalogue." },
               { to: "/loyalty", icon: QrCode, color: "bg-violet-100 text-violet-700", title: "Loyalty & QR", text: "Programs, wheel prizes, and outlet QR codes." },
-              { to: "/campaigns", icon: MessageCircle, color: "bg-emerald-100 text-emerald-700", title: "WA Ordering", text: "Customers order directly via WhatsApp.", badge: waOn ? "ON" : "OFF" },
+              { to: "/campaigns", icon: MessageCircle, color: "bg-emerald-100 text-emerald-700", title: "WhatsApp campaigns", text: "Reminders and offers via WhatsApp.", badge: waOn ? "ON" : "OFF" },
             ].map((action) => (
               <Link
                 key={action.title}

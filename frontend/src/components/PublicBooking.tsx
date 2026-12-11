@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { MapPin, Clock, Scissors, CalendarCheck, ExternalLink, CreditCard, Gift, TicketPercent, Layers, Sparkles, Check } from "lucide-react";
 import { salonLogoUrl } from "@/brand";
 import { ServiceThumb } from "@/components/ServiceThumb";
@@ -16,9 +16,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useData, type Row } from "@/store";
-import { useTenant } from "@/tenant";
-import { dbWithRow, isBookableStaff, isPublishedService, isSlotFree, openingWindow, rowsAtLocation, serviceDurationMinutes, slotTimestamp, slotsInWindow, staffLeaveOnDate } from "@/pages/Book/booking";
+import { useDataOptional, type Db, type Row } from "@/store";
+import { resolvePublicGuestCustomer } from "@/pages/Book/public-guest";
+import { publicSlug, useTenant } from "@/tenant";
+import { usePublicSalonBootstrap } from "@/hooks/usePublicSalonBootstrap";
+import { publicSalonService } from "@/services/public-salon.service";
+import { authTokenStore } from "@/utils/auth-token.util";
+import { dbWithRow, isBookableStaff, isPublishedService, isRowActive, isSlotFree, openingWindow, rowsAtLocation, serviceDurationMinutes, slotTimestamp, slotsInWindow, staffLeaveOnDate } from "@/pages/Book/booking";
+import { resolveLocationQuery } from "@/pages/Book/location-resolve";
 import { validateAppointmentBooking } from "@/pages/Pos/business/appointment-service";
 import { addCalendarMonths } from "@/pages/Memberships/membership";
 import { SpinWheel } from "@/components/SpinWheel";
@@ -35,43 +40,103 @@ import {
   processScratchResult,
   selectScratchPrize,
 } from "@/pages/ScratchCard/scratch-service";
-import { guestRewardGames, publicBookingSettingsForOrg } from "@/pages/Book/public-booking-settings";
+import { guestRewardGamesForOrgRow, publicBookingSettingsForOrg } from "@/pages/Book/public-booking-settings";
+import { parseStaffWorkingHours, staffOffersService } from "@/pages/Staff/staff-hours";
 import { readServiceDisplaySettings } from "@/pages/Services/service-display-settings";
 import { ServicePriceDisplay } from "@/components/ServicePriceDisplay";
 import { LanguageSwitcher } from "@/i18n/LanguageSwitcher";
 import { ReferralShareCard } from "@/components/ReferralShareCard";
 import { ensureCustomerReferralCode, applyReferralOnFirstService, validateWalkInCode, type WalkInCodeResult } from "@/pages/Loyalty/referral-service";
-import { offerAvailWithinMessage, readRewardDistribution } from "@/pages/PrizeWheel/reward-distribution";
+import {
+  offerAvailWithinMessage,
+  readRewardDistribution,
+  rewardsEligibleForGuestTier,
+} from "@/pages/PrizeWheel/reward-distribution";
+import { readReferralRules } from "@/pages/Loyalty/referral-settings";
 import { getCustomerLoyaltyBalance } from "@/pages/Loyalty/loyalty-service";
 import type { EntityId } from "@/ids";
-import { idStr } from "@/ids";
+import { idNum, idStr } from "@/ids";
 
 const money = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+const ANY_STYLIST = "Any available stylist";
+
+function normalizeBookTime(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) return trimmed;
+  const m = trimmed.match(/^(\d{1,2}):(\d{2})/);
+  if (m) return `${m[1].padStart(2, "0")}:${m[2]}`;
+  return trimmed;
+}
+
+function publicMembershipPlanOk(plan: Row) {
+  const name = String(plan["name"] ?? "").trim();
+  const price = Number(plan["price"] ?? 0);
+  const months = Number(plan["months"] ?? plan["duration"] ?? 0);
+  if (!name || price <= 0) return false;
+  if (String(plan["active"] ?? "Yes") === "No") return false;
+  if (months < 0) return false;
+  return true;
+}
+
+const BOOKING_DRAFT_KEY = "krios-public-booking-draft";
 
 export function PublicBooking({
   showSwitcher = true,
   initialLocationId,
   bookingOrgId,
+  publicOrgSlug,
   initialReferralCode,
 }: {
   showSwitcher?: boolean;
   initialLocationId?: EntityId;
   /** When set (public slug page), always scope data to this org. */
   bookingOrgId?: EntityId;
+  /** Slug from `/$orgSlug` — enables bootstrap before tenant list resolves. */
+  publicOrgSlug?: string;
   initialReferralCode?: string;
 }) {
   const { tenants, org, setOrgId } = useTenant();
-  const { allRows, create, update, applyCache } = useData();
+  const adminCtx = useDataOptional();
+  const adminRows = adminCtx?.allRows ?? {};
+  const create = adminCtx?.create ?? (async () => undefined);
+  const update = adminCtx?.update ?? (async () => undefined);
+  const adminApplyCache = adminCtx?.applyCache;
 
   const activeOrg = useMemo(
     () => tenants.find((t) => String(t.orgId) === String(bookingOrgId)) ?? org,
     [tenants, bookingOrgId, org],
   );
-  const activeOrgId = activeOrg.orgId;
+  const navigate = useNavigate();
+  const onPublicSalonRoute = Boolean(publicOrgSlug?.trim());
+  const isPublicGuest = !authTokenStore.getAccessToken() && Boolean(onPublicSalonRoute || bookingOrgId);
+  const usePublicSalonData = onPublicSalonRoute || isPublicGuest;
+  const salonSlug = publicOrgSlug?.trim() || publicSlug(activeOrg);
+  const usePublicSalonApi = onPublicSalonRoute && Boolean(salonSlug);
+  const {
+    db: bootDb,
+    loading: bootLoading,
+    error: bootError,
+    reload: reloadBootstrap,
+  } = usePublicSalonBootstrap(
+    usePublicSalonData && salonSlug ? salonSlug : undefined,
+    Number(initialLocationId) || 0,
+  );
+  const bootOrgId = bootDb?.organizations?.[0]?.["orgId"];
+  const activeOrgId = (bookingOrgId ?? bootOrgId ?? activeOrg.orgId) as EntityId;
+  const [guestRows, setGuestRows] = useState<Db>({});
+  useEffect(() => {
+    if (bootDb) setGuestRows(bootDb);
+  }, [bootDb]);
+  const applyCache = useCallback((updater: (prev: Db) => Db) => {
+    setGuestRows((prev) => updater(prev));
+  }, []);
+  const allRows = usePublicSalonData ? guestRows : adminRows;
 
   useEffect(() => {
-    if (bookingOrgId && String(bookingOrgId) !== String(org.orgId)) setOrgId(Number(bookingOrgId));
-  }, [bookingOrgId, org.orgId, setOrgId]);
+    if (onPublicSalonRoute) return;
+    const oid = Number(bookingOrgId || bootOrgId);
+    if (oid > 0 && String(oid) !== String(org.orgId)) setOrgId(oid);
+  }, [bookingOrgId, bootOrgId, org.orgId, setOrgId, onPublicSalonRoute]);
 
   const orgRow = useMemo(
     () => (allRows["organizations"] ?? []).find((o) => String(o["orgId"]) === String(activeOrgId)),
@@ -81,28 +146,71 @@ export function PublicBooking({
     () => publicBookingSettingsForOrg(allRows, activeOrgId),
     [allRows, activeOrgId],
   );
-  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGames(bookingFeatures);
   const rewardDist = useMemo(() => readRewardDistribution(orgRow), [orgRow]);
   const serviceDisplay = useMemo(() => readServiceDisplaySettings(orgRow, activeOrgId), [orgRow, activeOrgId]);
-  const guestRewardBlurb = useMemo(() => {
-    const parts = ["Book a service"];
-    if (showScratchGame) parts.push("scratch a daily reward card");
-    if (showWheelGame) parts.push("spin the prize wheel");
-    parts.push("buy a membership");
-    return parts.join(", ").replace(/, ([^,]*)$/, ", or $1") + ". All of it syncs to the salon workspace.";
-  }, [showScratchGame, showWheelGame]);
 
-  const [locationId, setLocationId] = useState(
-    initialLocationId && activeOrg.locations.some((l) => String(l.locationId) === String(initialLocationId))
-      ? initialLocationId
-      : (activeOrg.locations[0]?.locationId ?? ""),
-  );
+  const outletChoices = useMemo(() => {
+    if (usePublicSalonData && (allRows["locations"] ?? []).length) {
+      return (allRows["locations"] ?? [])
+        .map((l) => ({
+          ...l,
+          orgId: l["orgId"] ?? activeOrgId,
+          status: l["status"] ?? "Active",
+        }))
+        .filter(
+          (l) =>
+            String(l["orgId"]) === String(activeOrgId) &&
+            String(l["status"] ?? "Active").toLowerCase() !== "inactive",
+        );
+    }
+    return activeOrg.locations.map((l) => ({
+      id: l.locationId,
+      locationId: l.locationId,
+      orgId: activeOrgId,
+      name: l.name,
+      lat: l.lat,
+      lng: l.lng,
+      city: l.city,
+      address: l.address,
+    })) as Row[];
+  }, [usePublicSalonData, allRows, activeOrgId, activeOrg.locations]);
+
+  const [locationId, setLocationId] = useState<EntityId>("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
-  const [staffName, setStaffName] = useState("");
+  const [staffName, setStaffName] = useState(ANY_STYLIST);
   const [date, setDate] = useState(localToday());
   const [time, setTime] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+
+  useEffect(() => {
+    if (!outletChoices.length) return;
+    const fromUrl = resolveLocationQuery(outletChoices, activeOrgId, initialLocationId);
+    const next = fromUrl || String(outletChoices[0]["locationId"] ?? outletChoices[0].id ?? "");
+    setLocationId((prev) => (prev && outletChoices.some((l) => String(l["locationId"] ?? l.id) === String(prev)) ? prev : next));
+  }, [outletChoices, activeOrgId, initialLocationId]);
+
+  useEffect(() => {
+    if (!isPublicGuest || !salonSlug) return;
+    try {
+      const raw = sessionStorage.getItem(`${BOOKING_DRAFT_KEY}:${salonSlug}`);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as { name?: string; phone?: string };
+      if (draft.name && !name) setName(draft.name);
+      if (draft.phone && !phone) setPhone(draft.phone);
+    } catch {
+      /* ignore */
+    }
+  }, [isPublicGuest, salonSlug]);
+
+  useEffect(() => {
+    if (!isPublicGuest || !salonSlug) return;
+    try {
+      sessionStorage.setItem(`${BOOKING_DRAFT_KEY}:${salonSlug}`, JSON.stringify({ name, phone }));
+    } catch {
+      /* ignore */
+    }
+  }, [isPublicGuest, salonSlug, name, phone]);
   const [referredBy, setReferredBy] = useState(() => String(initialReferralCode ?? "").trim().toUpperCase());
   const [codeCheck, setCodeCheck] = useState<WalkInCodeResult | null>(null);
   const [codeChecking, setCodeChecking] = useState(false);
@@ -114,7 +222,19 @@ export function PublicBooking({
   const [wheelPrize, setWheelPrize] = useState("");
   const [scratchPrize, setScratchPrize] = useState("");
 
-  const location = activeOrg.locations.find((l) => String(l.locationId) === String(locationId)) ?? activeOrg.locations[0] ?? null;
+  const locationRow = outletChoices.find(
+    (l) => String(l["locationId"] ?? l.id) === String(locationId),
+  ) ?? outletChoices[0] ?? null;
+  const location = locationRow
+    ? {
+        locationId: String(locationRow["locationId"] ?? locationRow.id) as EntityId,
+        name: String(locationRow["name"] ?? ""),
+        lat: Number(locationRow["lat"] ?? 0),
+        lng: Number(locationRow["lng"] ?? 0),
+        city: String(locationRow["city"] ?? ""),
+        address: String(locationRow["address"] ?? ""),
+      }
+    : activeOrg.locations.find((l) => String(l.locationId) === String(locationId)) ?? activeOrg.locations[0] ?? null;
 
   const services = useMemo(
     () =>
@@ -125,14 +245,28 @@ export function PublicBooking({
     () => rowsAtLocation(allRows["staff"] ?? [], activeOrgId, location?.locationId ?? "").filter(isBookableStaff),
     [allRows, activeOrgId, location?.locationId],
   );
+  const staffForBooking = useMemo(() => {
+    if (!serviceIds.length) return staff;
+    return staff.filter((s) => serviceIds.some((id) => staffOffersService(s, id)));
+  }, [staff, serviceIds]);
   const membershipPlans = useMemo(
     () =>
       (allRows["membershipPlans"] ?? []).filter(
-        (p) => String(p["orgId"]) === String(activeOrgId) && String(p["status"] ?? "Active") === "Active",
+        (p) =>
+          String(p["orgId"]) === String(activeOrgId) &&
+          String(p["status"] ?? "Active") === "Active" &&
+          publicMembershipPlanOk(p),
       ),
     [allRows, activeOrgId],
   );
-  const appointments = (allRows["appointments"] ?? []).filter((a) => String(a["orgId"]) === String(activeOrgId));
+  const appointments = useMemo(() => {
+    const rows = allRows["appointments"] ?? [];
+    const loc = location?.locationId ?? "";
+    if (isPublicGuest) {
+      return rows.filter((a) => !loc || String(a["locationId"] ?? "") === String(loc));
+    }
+    return rows.filter((a) => String(a["orgId"]) === String(activeOrgId));
+  }, [allRows, activeOrgId, isPublicGuest, location?.locationId]);
 
   const matchedCustomer = useMemo(
     () =>
@@ -145,6 +279,19 @@ export function PublicBooking({
       ),
     [allRows, activeOrgId, phone, location?.locationId, location?.name],
   );
+  const guestTier = String(matchedCustomer?.["tier"] ?? "Bronze");
+  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGamesForOrgRow(
+    allRows,
+    activeOrgId,
+    guestTier,
+  );
+  const guestRewardBlurb = useMemo(() => {
+    const parts = ["Book a service"];
+    if (showScratchGame) parts.push("scratch a daily reward card");
+    if (showWheelGame) parts.push("spin the prize wheel");
+    parts.push("buy a membership");
+    return parts.join(", ").replace(/, ([^,]*)$/, ", or $1") + ". All of it syncs to the salon workspace.";
+  }, [showScratchGame, showWheelGame]);
   useEffect(() => {
     const known = String(matchedCustomer?.["name"] ?? "").trim();
     if (known) setName(known);
@@ -158,35 +305,42 @@ export function PublicBooking({
 
   useEffect(() => {
     const oid = Number(activeOrgId);
-    if (!oid) return;
+    if (!oid || onPublicSalonRoute) return;
     let cancelled = false;
     void qrOfferService
       .select({ orgId: oid })
       .then((items) => {
         if (cancelled) return;
-        applyCache((prev) => ({
+        const merge = (prev: Db) => ({
           ...prev,
           qrOffers: [
             ...(prev["qrOffers"] ?? []).filter((r) => String(r["orgId"]) !== String(oid)),
             ...items.map((item) => toRow(item as unknown as Record<string, unknown>)),
           ],
-        }));
+        });
+        if (adminApplyCache) adminApplyCache(merge);
+        else applyCache(merge);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [activeOrgId, applyCache]);
+  }, [activeOrgId, applyCache, onPublicSalonRoute]);
 
   useEffect(() => {
     if (!phoneReady || !Number(activeOrgId)) return;
     let cancelled = false;
-    void customerService
-      .lookupAtPos({
-        orgId: Number(activeOrgId),
-        locationId: Number(location?.locationId) || 0,
-        phone: normalizePhone(phone),
-      })
+    const lookup = usePublicSalonApi
+      ? publicSalonService.lookupCustomer(salonSlug, {
+          locationId: Number(location?.locationId) || 0,
+          phone: normalizePhone(phone),
+        })
+      : customerService.lookupAtPos({
+          orgId: Number(activeOrgId),
+          locationId: Number(location?.locationId) || 0,
+          phone: normalizePhone(phone),
+        });
+    void lookup
       .then((res) => {
         if (cancelled || !res?.customer) return;
         applyCache((prev) => mergePosLookup(prev, res));
@@ -195,7 +349,7 @@ export function PublicBooking({
     return () => {
       cancelled = true;
     };
-  }, [phoneReady, phone, activeOrgId, location?.locationId, applyCache]);
+  }, [phoneReady, phone, activeOrgId, location?.locationId, applyCache, usePublicSalonApi, salonSlug]);
 
   useEffect(() => {
     const code = referredBy.trim();
@@ -210,11 +364,15 @@ export function PublicBooking({
       void validateWalkInCode(allRows, activeOrgId, code, phone, true, {
         locationId: location?.locationId,
         hasService: serviceIds.length > 0,
-      }).then((res) => {
-        if (cancelled) return;
-        setCodeCheck(res);
-        setCodeChecking(false);
-      });
+        publicSalonSlug: usePublicSalonApi ? salonSlug : undefined,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          setCodeCheck(res);
+        })
+        .finally(() => {
+          if (!cancelled) setCodeChecking(false);
+        });
     }, 280);
     return () => {
       cancelled = true;
@@ -232,36 +390,97 @@ export function PublicBooking({
   );
 
   const eligibleOffers = useMemo(() => {
-    if (!location || !phoneReady) return [];
-    return listOffersForPublicGuest(allRows, {
+    const refHint = Boolean((initialReferralCode ?? "").trim() || referredBy.trim());
+    if (!location) return [];
+    if (!phoneReady && !refHint) return [];
+    const guestIsNew =
+      !matchedCustomer ||
+      Number(matchedCustomer["totalVisits"] ?? matchedCustomer["visits"] ?? 0) <= 0;
+    const pool = listOffersForPublicGuest(allRows, {
       orgId: activeOrgId,
       locationId: location.locationId,
       customer: matchedCustomer,
-      treatAsNewGuest: !matchedCustomer,
+      treatAsNewGuest:
+        guestIsNew ||
+        Boolean(referredBy.trim() && codeCheck?.applies !== false) ||
+        (refHint && !matchedCustomer),
     });
-  }, [allRows, activeOrgId, location?.locationId, phoneReady, matchedCustomer]);
-  const locationOfferCount = useMemo(
-    () =>
-      (allRows[QR_OFFERS] ?? []).filter(
-        (o) =>
-          String(o["orgId"]) === String(activeOrgId) &&
-          String(o["status"]) === "Active" &&
-          (!o["locationId"] || String(o["locationId"]) === location?.locationId),
-      ).length,
-    [allRows, activeOrgId, location?.locationId],
-  );
+    const previewTitle = String(codeCheck?.guestOfferTitle ?? "").trim();
+    if (previewTitle && !pool.some((o) => String(o["title"]) === previewTitle)) {
+      return [
+        {
+          id: "guest-offer-preview",
+          orgId: activeOrgId,
+          locationId: location.locationId,
+          title: previewTitle,
+          description: "Available for new guests when you complete your first booking.",
+          offerType: "Promotion",
+          eligibleSegment: codeCheck?.guestOfferSegment ?? "New customer",
+          status: "Active",
+        } as Row,
+        ...pool,
+      ];
+    }
+    if (guestIsNew && pool.length === 0) {
+      const rules = readReferralRules(orgRow);
+      const pct = rules.rewardValue || 10;
+      const title = rules.rewardNewGuest
+        ? `Welcome — ${pct}% off your first visit (referral)`
+        : "Welcome — new guest offer";
+      return [
+        {
+          id: "welcome-default-preview",
+          orgId: activeOrgId,
+          locationId: location.locationId,
+          title,
+          description: "Show this when you book or pay at the salon.",
+          offerType: "Percentage discount",
+          eligibleSegment: "New customer",
+          status: "Active",
+          value: pct,
+        } as Row,
+      ];
+    }
+    return pool;
+  }, [
+    allRows,
+    activeOrgId,
+    location,
+    phoneReady,
+    matchedCustomer,
+    referredBy,
+    initialReferralCode,
+    codeCheck?.applies,
+    codeCheck?.guestOfferTitle,
+    codeCheck?.guestOfferSegment,
+    orgRow,
+  ]);
+  const locationOfferCount = useMemo(() => {
+    if (!location) return 0;
+    return listOffersForPublicGuest(allRows, {
+      orgId: activeOrgId,
+      locationId: location.locationId,
+      treatAsNewGuest: true,
+    }).length;
+  }, [allRows, activeOrgId, location]);
   const wheelSegments = useMemo(() => {
     const loc = location?.locationId ?? "";
     const all = (allRows[WHEEL_SEGMENTS] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
-    const here = all.filter((s) => String(s["locationId"]) === loc);
-    return uniquePrizeCatalog(here.length ? here : all);
-  }, [allRows, activeOrgId, location?.locationId]);
+    const here = all.filter(
+      (s) => !s["locationId"] || String(s["locationId"]) === loc || String(s["locationId"]) === "0",
+    );
+    const base = uniquePrizeCatalog(here.length ? here : all);
+    return rewardsEligibleForGuestTier(base, guestTier);
+  }, [allRows, activeOrgId, location?.locationId, guestTier]);
   const scratchPrizes = useMemo(() => {
     const loc = location?.locationId ?? "";
     const all = (allRows[SCRATCH_PRIZES] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
-    const here = all.filter((s) => String(s["locationId"]) === loc);
-    return uniquePrizeCatalog((here.length ? here : all).filter((s) => String(s["active"] ?? "Yes") !== "No"));
-  }, [allRows, activeOrgId, location?.locationId]);
+    const here = all.filter(
+      (s) => !s["locationId"] || String(s["locationId"]) === loc || String(s["locationId"]) === "0",
+    );
+    const base = uniquePrizeCatalog((here.length ? here : all).filter(isRowActive));
+    return rewardsEligibleForGuestTier(base, guestTier);
+  }, [allRows, activeOrgId, location?.locationId, guestTier]);
   const alreadyScratchedToday = useMemo(() => {
     if (!matchedCustomer) return "";
     if (customerScratchedToday(allRows, String(matchedCustomer.id))) {
@@ -314,20 +533,31 @@ export function PublicBooking({
     (sum, s) => sum + serviceDurationMinutes(s["duration"], Number(bookingRules.duration) || 60),
     0,
   );
-  const stylist = staff.find((s) => String(s["name"]) === staffName) ?? null;
+  const stylist =
+    staffName === ANY_STYLIST ? null : (staffForBooking.find((s) => String(s["name"]) === staffName) ?? null);
+  const bookingStaff =
+    staffName === ANY_STYLIST ? staffForBooking : stylist ? [stylist] : [];
   const staffOff = useMemo(() => {
-    if (!stylist) return null;
     const orgShifts = (allRows["shifts"] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
     const orgLeaves = (allRows["leaves"] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
+    const pool = staffName === ANY_STYLIST ? staffForBooking : stylist ? [stylist] : [];
+    if (!pool.length) return null;
+    if (staffName === ANY_STYLIST) {
+      return pool.some((s) => !staffLeaveOnDate(orgLeaves, orgShifts, s.id, date, s)) ? null : { kind: "leave" as const };
+    }
+    if (!stylist) return null;
     return staffLeaveOnDate(orgLeaves, orgShifts, stylist.id, date, stylist);
-  }, [allRows, activeOrgId, stylist, date]);
+  }, [allRows, activeOrgId, stylist, staffName, date, staffForBooking]);
   const slotWindow = useMemo(() => {
-    const orgShifts = (allRows["shifts"] ?? []).filter((s) => String(s["orgId"]) === String(activeOrgId));
-    return openingWindow(orgShifts, date, stylist?.id, bookingRules.hours);
-  }, [allRows, activeOrgId, stylist, date, bookingRules.hours]);
+    const orgShifts = (allRows["shifts"] ?? []).filter((s) =>
+      isPublicGuest ? true : String(s["orgId"]) === String(activeOrgId),
+    );
+    const stylistHours = stylist ? parseStaffWorkingHours(stylist) : undefined;
+    return openingWindow(orgShifts, date, stylist?.id, stylistHours ?? bookingRules.hours);
+  }, [allRows, activeOrgId, isPublicGuest, stylist, date, bookingRules.hours]);
   const slots = useMemo(() => {
     if (!service || !staffName || !location || !bookingRules.onlineBooking) return [];
-    if (staffOff || slotWindow.closed) return [];
+    if (staffOff || slotWindow.closed || !bookingStaff.length) return [];
     const step = Math.max(5, Number(bookingRules.duration) || 30);
     const noticeMs = Math.max(0, Number(bookingRules.minNotice) || 0) * 60 * 60 * 1000;
     const soonest = Date.now() + noticeMs;
@@ -336,30 +566,49 @@ export function PublicBooking({
       const tooSoon = Number.isFinite(at) && at < soonest;
       const free =
         !tooSoon &&
-        isSlotFree(appointments, {
-          staff: staffName,
-          staffId: stylist?.id,
-          date,
-          time: t,
-          duration,
-          locationId: location.locationId,
-        });
+        bookingStaff.some((s) =>
+          isSlotFree(appointments, {
+            staff: String(s["name"]),
+            staffId: s.id,
+            date,
+            time: t,
+            duration,
+            locationId: location.locationId,
+          }),
+        );
       return { time: t, free, tooSoon };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appointments, staffName, date, duration, service, location?.locationId, stylist, slotWindow, bookingRules, staffOff]);
+  }, [appointments, staffName, date, duration, service, location?.locationId, bookingStaff, slotWindow, bookingRules, staffOff]);
 
   async function book() {
     if (saving) return;
     const guestName = name.trim() || String(matchedCustomer?.["name"] ?? "").trim();
     if (!selectedServices.length || !staffName || !time || !guestName || !phone || !location)
       return void toast.error("Pick at least one service and fill every field to confirm");
+    const bookTime = normalizeBookTime(time);
+    let resolvedStaffName = staffName;
+    let staffRow = staff.find((s) => String(s["name"]) === staffName) ?? null;
+    if (staffName === ANY_STYLIST) {
+      staffRow =
+        bookingStaff.find((s) =>
+          isSlotFree(appointments, {
+            staff: String(s["name"]),
+            staffId: s.id,
+            date,
+            time: bookTime,
+            duration,
+            locationId: location.locationId,
+          }),
+        ) ?? bookingStaff[0] ?? null;
+      resolvedStaffName = staffRow ? String(staffRow["name"]) : ANY_STYLIST;
+    }
     const availability = validateAppointmentBooking(allRows, {
       orgId: activeOrgId,
       locationId: location.locationId,
-      staffName,
+      staffName: resolvedStaffName,
       date,
-      time,
+      time: bookTime,
       duration,
       serviceId: String(service?.id ?? ""),
     });
@@ -371,6 +620,7 @@ export function PublicBooking({
       const offerCode = await validateWalkInCode(allRows, activeOrgId, referredBy, phone, true, {
         locationId: location.locationId,
         hasService: selectedServices.length > 0,
+        publicSalonSlug: usePublicSalonApi ? salonSlug : undefined,
       });
       setCodeCheck(offerCode);
       if (!offerCode.ok) return void toast.error(offerCode.reason ?? "Invalid coupon or referral code");
@@ -379,38 +629,79 @@ export function PublicBooking({
     }
 
     setSaving(true);
-    setOrgId(activeOrgId);
+    if (!onPublicSalonRoute) setOrgId(activeOrgId);
     try {
-    const customer = await upsertCustomerByPhone(
-      { db: allRows, create, update },
-      {
-        orgId: activeOrgId,
+    let customer: Row;
+    let savedAppt: Row | void;
+    if (onPublicSalonRoute && salonSlug) {
+      const res = await publicSalonService.bookAppointment(salonSlug, {
+        locationId: Number(location.locationId),
         name: guestName,
         phone,
+        email: String(matchedCustomer?.["email"] ?? "").trim(),
+        staffId: Number(staffRow?.id) || 0,
+        staff: resolvedStaffName,
+        serviceIds: selectedServices.map((s) => String(s.id)).join(","),
+        service: serviceLabel,
+        date,
+        time: bookTime,
+        duration,
+        notes: `Online booking · ${phone}`,
+        referredBy: referredBy.trim(),
+      });
+      customer = toRow(res.customer as Record<string, unknown>);
+      savedAppt = toRow(res.appointment as Record<string, unknown>);
+      if (referredBy.trim() && String(customer["referredBy"] ?? "").trim()) {
+        toast.success("Referral applied", { description: "Rewards will appear in referral history." });
+      }
+      setGuestRows((prev) => ({
+        ...prev,
+        customers: [customer, ...(prev.customers ?? [])],
+        appointments: [savedAppt as Row, ...(prev.appointments ?? [])],
+      }));
+      if (referredBy.trim()) {
+        try {
+          const lookup = await publicSalonService.lookupCustomer(salonSlug, {
+            locationId: Number(location.locationId) || 0,
+            phone: normalizePhone(phone),
+          });
+          setGuestRows((prev) => mergePosLookup(prev, lookup));
+        } catch {
+          /* lookup optional */
+        }
+        void reloadBootstrap();
+      }
+    } else {
+      customer = await upsertCustomerByPhone(
+        { db: allRows, create, update },
+        {
+          orgId: activeOrgId,
+          name: guestName,
+          phone,
+          locationId: location.locationId,
+          outlet: location.name,
+          lastVisit: date,
+        },
+      );
+      const appt = buildAppointmentRow({
+        customer,
+        service: service!,
+        serviceIds: selectedServices.map((s) => s.id),
+        serviceNames: serviceNames,
+        staffName: resolvedStaffName,
+        staff: staffRow,
         locationId: location.locationId,
         outlet: location.name,
-        lastVisit: date,
-      },
-    );
-    const staffRow = staff.find((s) => String(s["name"]) === staffName) ?? null;
-    const appt = buildAppointmentRow({
-      customer,
-      service: service!,
-      serviceIds: selectedServices.map((s) => s.id),
-      serviceNames: serviceNames,
-      staffName,
-      staff: staffRow,
-      locationId: location.locationId,
-      outlet: location.name,
-      date,
-      time,
-      duration,
-      status: "Pending",
-      source: "Website",
-      notes: `Online booking · ${phone}`,
-    });
-    const savedAppt = await create("appointments", appt);
-    if (offerKind === "referral" && referredBy.trim()) {
+        date,
+        time,
+        duration,
+        status: "Pending",
+        source: "Website",
+        notes: `Online booking · ${phone}`,
+      });
+      savedAppt = await create("appointments", appt);
+    }
+    if (offerKind === "referral" && referredBy.trim() && !onPublicSalonRoute) {
       const claimed = applyReferralOnFirstService(
         { db: dbWithRow(allRows, "customers", customer), create, update },
         {
@@ -428,9 +719,9 @@ export function PublicBooking({
         toast.info(claimed.reason ?? "Referral was not applied");
       }
     }
-    setBooked(appt);
+    setBooked(savedAppt as Row);
     setTime("");
-    toast.success("Appointment confirmed", { description: `${date} ${time} · ${staffName}` });
+    toast.success("Appointment confirmed", { description: `${date} ${time} · ${resolvedStaffName}` });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not book that time");
     } finally {
@@ -448,16 +739,40 @@ export function PublicBooking({
       toast.error("Enter your name to spin");
       return null;
     }
-    setOrgId(activeOrgId);
+    if (!location) return null;
+    if (!onPublicSalonRoute) setOrgId(activeOrgId);
     try {
+      if (usePublicSalonApi && salonSlug) {
+        const guest = await resolvePublicGuestCustomer({
+          slug: salonSlug,
+          orgId: activeOrgId,
+          locationId: location.locationId,
+          name: guestName,
+          phone,
+          db: allRows,
+          matched: matchedCustomer,
+        });
+        setGuestRows((prev) => ({
+          ...prev,
+          customers: [
+            guest,
+            ...(prev.customers ?? []).filter((c) => String(c.id) !== String(guest.id)),
+          ],
+        }));
+        return guest;
+      }
+      if (!adminCtx) {
+        toast.error("Salon data is still loading — try again in a moment");
+        return null;
+      }
       return await upsertCustomerByPhone(
         { db: allRows, create, update },
         {
           orgId: activeOrgId,
           name: guestName,
           phone,
-          locationId: location?.locationId ?? "",
-          outlet: location?.name ?? "",
+          locationId: location.locationId,
+          outlet: location.name,
           lastVisit: localToday(),
         },
       );
@@ -482,7 +797,7 @@ export function PublicBooking({
     if (already) return void toast.error("This membership is already active for this customer");
 
     setSaving(true);
-    setOrgId(activeOrgId);
+    if (!onPublicSalonRoute) setOrgId(activeOrgId);
     try {
     const start = localToday();
     const months = Math.max(1, Number(plan["validityMonths"] ?? 12));
@@ -533,6 +848,30 @@ export function PublicBooking({
     }
   }
 
+  if (onPublicSalonRoute && bootError && !bootLoading) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <div className="max-w-md text-center">
+          <h1 className="text-xl font-semibold text-foreground">Salon not found</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            We couldn&apos;t load this booking page. Check the link or pick another salon.
+          </p>
+          <Button asChild className="mt-6">
+            <Link to="/">Go home</Link>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (onPublicSalonRoute && bootLoading && !bootDb) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-4">
+        <p className="text-sm text-muted-foreground">Loading salon…</p>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-dvh bg-background">
       <header className="border-b border-border bg-card">
@@ -578,33 +917,53 @@ export function PublicBooking({
         <section>
           <h2 className="font-display text-xl">Our locations</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-            {activeOrg.locations.map((l) => (
+            {outletChoices.map((l) => {
+              const locKey = String(l["locationId"] ?? l.id);
+              const lat = Number(l["lat"] ?? 0);
+              const lng = Number(l["lng"] ?? 0);
+              const mapQuery =
+                lat && lng
+                  ? `${lat},${lng}`
+                  : encodeURIComponent([String(l["address"] ?? ""), String(l["city"] ?? ""), String(l["name"] ?? "")].filter(Boolean).join(", "));
+              return (
               <button
-                key={l.locationId}
+                key={locKey}
                 type="button"
                 onClick={() => {
-                  setLocationId(l.locationId);
-                  setServiceId("");
-                  setStaffName("");
+                  setLocationId(locKey);
+                  setServiceIds([]);
+                  setStaffName(ANY_STYLIST);
+                  if (onPublicSalonRoute && publicOrgSlug) {
+                    void navigate({
+                      to: "/$orgSlug",
+                      params: { orgSlug: publicOrgSlug },
+                      search: (prev) => {
+                        const lid = Number(l["locationId"] ?? l.id ?? 0);
+                        return {
+                          ...prev,
+                          loc: lid > 0 ? lid : undefined,
+                          ref: prev.ref,
+                        };
+                      },
+                      replace: true,
+                    });
+                  }
                 }}
                 className={`rounded-xl border p-4 text-left transition-colors ${
-                  l.locationId === location?.locationId ? "border-primary bg-primary/5" : "border-border bg-card"
+                  locKey === String(location?.locationId ?? "") ? "border-primary bg-primary/5" : "border-border bg-card"
                 }`}
               >
                 <p className="flex items-center gap-2 font-medium">
-                  <MapPin className="size-4 text-primary" /> {l.name}
+                  <MapPin className="size-4 text-primary" /> {String(l["name"] ?? "")}
                 </p>
-                <p className="mt-1 text-xs text-muted-foreground">{l.address}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{String(l["address"] ?? "")}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {l.phone} · {l.lat.toFixed(4)}, {l.lng.toFixed(4)}
+                  {String(l["phone"] ?? "")}
+                  {lat && lng ? ` · ${lat.toFixed(4)}, ${lng.toFixed(4)}` : ""}
                 </p>
                 <a
                   className="mt-2 inline-flex items-center gap-1 text-xs text-primary"
-                  href={
-                    l.placeId
-                      ? `https://www.google.com/maps/search/?api=1&query_place_id=${encodeURIComponent(l.placeId)}`
-                      : `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lng}`
-                  }
+                  href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`}
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
@@ -612,7 +971,8 @@ export function PublicBooking({
                   View on map <ExternalLink className="size-3" />
                 </a>
               </button>
-            ))}
+            );
+            })}
           </div>
         </section>
 
@@ -621,9 +981,15 @@ export function PublicBooking({
           {referredBy.trim() ? (
             <p className="mt-1 text-sm text-primary">
               Booking with code <span className="font-mono font-semibold">{referredBy}</span>
-              {codeCheck?.applies === false
-                ? " — it will not apply (first service booking at this salon only, once per guest)."
-                : " — it applies on this first service booking only, once."}
+              {phoneReady && codeChecking
+                ? " — checking referral…"
+                : codeCheck?.timedOut
+                  ? " — referral on file (verification timed out; you can still book)."
+                : phoneReady && codeCheck?.applies === false
+                  ? " — it will not apply (first service booking at this salon only, once per guest)."
+                  : phoneReady && codeCheck?.applies
+                    ? " — it applies on this first service booking only, once."
+                    : " — referral saved; applies on your first service booking when you add services."}
             </p>
           ) : (
           <p className="mt-1 text-sm text-muted-foreground">
@@ -685,7 +1051,13 @@ export function PublicBooking({
             </div>
           ) : null}
           {shareCode ? (
-            <ReferralShareCard className="mt-3 max-w-sm" code={shareCode} salonName={activeOrg.name} orgSlug={activeOrg.slug} locationId={location?.locationId} />
+            <ReferralShareCard
+              className="mt-3 max-w-sm"
+              code={shareCode}
+              salonName={activeOrg.name}
+              orgSlug={publicSlug(activeOrg)}
+              locationId={location?.locationId}
+            />
           ) : null}
           {matchedCustomer ? (
             <p className="mt-3 text-sm">
@@ -758,7 +1130,13 @@ export function PublicBooking({
             {eligibleOffers.length > 0 ? (
               <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {eligibleOffers.map((offer) => (
-                  <OfferCard key={String(offer.id)} offer={offer} outletName={location.name} readOnly />
+                  <OfferCard
+                    key={String(offer.id)}
+                    offer={offer}
+                    outletName={location.name}
+                    services={allRows["services"] ?? []}
+                    readOnly
+                  />
                 ))}
               </div>
             ) : (
@@ -817,12 +1195,35 @@ export function PublicBooking({
                   disabled={!phoneReady || (!name.trim() && !matchedCustomer) || scratchPrizes.length === 0}
                   onBegin={() => {
                     const guestPromise = ensureGuest();
-                    return guestPromise.then((guest) => {
+                    return guestPromise.then(async (guest) => {
                     if (!guest || !location) return null;
-                    const prize = selectScratchPrize(scratchPrizes, rewardDist.scratch);
+                    const prize = selectScratchPrize(scratchPrizes, rewardDist.scratch, guestTier);
                     if (!prize) {
                       toast.error("No scratch prizes configured");
                       return null;
+                    }
+                    if (usePublicSalonApi) {
+                      const api = await publicSalonService.recordScratchPlay(salonSlug, {
+                        locationId: Number(location.locationId) || 0,
+                        customerId: idNum(guest.id),
+                        prizeId: idNum(prize.id),
+                      });
+                      if (api.duplicate) {
+                        toast.message("You already scratched today", { description: api.label });
+                        setScratchPrize(api.label);
+                        return api.label;
+                      }
+                      if (!api.ok) {
+                        toast.error(api.error ?? "Could not save scratch card");
+                        return null;
+                      }
+                      setScratchPrize(api.label);
+                      toast.success(`Prize saved to ${guest["name"]}`, {
+                        description: [api.label, offerAvailWithinMessage(rewardDist.offerValidityDays, api.label)]
+                          .filter(Boolean)
+                          .join(" · "),
+                      });
+                      return api.label;
                     }
                     const store = { db: dbWithRow(allRows, "customers", guest), create, update };
                     const result = processScratchResult(store, {
@@ -887,30 +1288,49 @@ export function PublicBooking({
               <SpinWheel
                 segments={wheelSegments}
                 tierWeights={rewardDist.wheel}
+                guestMaxTier={guestTier}
                 availWithinDays={rewardDist.offerValidityDays}
                 disabled={normalizePhone(phone).length < 10 || (!name.trim() && !matchedCustomer)}
                 onResult={(seg) => {
                   void (async () => {
                     const guest = await ensureGuest();
                     if (!guest || !location) return;
-                    const store = { db: dbWithRow(allRows, "customers", guest), create, update };
-                    const result = processWheelSpinResult(store, {
-                      customerId: String(guest.id),
-                      segment: seg,
-                      locationId: location.locationId,
-                      orgId: activeOrgId,
-                      source: "public",
-                    });
-                    if (result.duplicate) {
-                      toast.message("You already spun today", { description: result.label });
+                    if (usePublicSalonApi) {
+                      const api = await publicSalonService.recordWheelSpin(salonSlug, {
+                        locationId: Number(location.locationId) || 0,
+                        customerId: idNum(guest.id),
+                        segmentId: idNum(seg.id),
+                      });
+                      if (api.duplicate) {
+                        toast.message("You already spun today", { description: api.label });
+                        setWheelPrize(api.label);
+                        return;
+                      }
+                      if (!api.ok) {
+                        toast.error(api.error ?? "Could not save spin");
+                        return;
+                      }
+                      setWheelPrize(api.label);
+                    } else {
+                      const store = { db: dbWithRow(allRows, "customers", guest), create, update };
+                      const result = processWheelSpinResult(store, {
+                        customerId: String(guest.id),
+                        segment: seg,
+                        locationId: location.locationId,
+                        orgId: activeOrgId,
+                        source: "public",
+                      });
+                      if (result.duplicate) {
+                        toast.message("You already spun today", { description: result.label });
+                        setWheelPrize(result.label);
+                        return;
+                      }
+                      if (!result.ok) {
+                        toast.error(result.error ?? "Could not save spin");
+                        return;
+                      }
                       setWheelPrize(result.label);
-                      return;
                     }
-                    if (!result.ok) {
-                      toast.error(result.error ?? "Could not save spin");
-                      return;
-                    }
-                    setWheelPrize(result.label);
                     toast.success(`Prize saved to ${guest["name"]}`, {
                       description: [result.label, offerAvailWithinMessage(rewardDist.offerValidityDays, result.label)]
                         .filter(Boolean)
@@ -1049,7 +1469,8 @@ export function PublicBooking({
                   <SelectValue placeholder="Any available stylist" />
                 </SelectTrigger>
                 <SelectContent>
-                  {staff.map((s) => (
+                  <SelectItem value={ANY_STYLIST}>{ANY_STYLIST}</SelectItem>
+                  {staffForBooking.map((s) => (
                     <SelectItem key={String(s.id)} value={String(s["name"])}>
                       {String(s["name"])} · {String(s["role"])}
                     </SelectItem>
@@ -1089,8 +1510,10 @@ export function PublicBooking({
                 </div>
               ) : slots.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {!service || !staffName
-                    ? "Pick one or more services and a stylist to see open slots."
+                  {!service
+                    ? "Pick one or more services to see open slots."
+                    : !staffName
+                      ? "Pick a stylist to see open slots."
                     : !bookingRules.onlineBooking
                       ? "Online booking is turned off in Settings."
                       : slotWindow.closed

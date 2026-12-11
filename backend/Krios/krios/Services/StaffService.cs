@@ -35,7 +35,7 @@ namespace Krios.Services.Krios
         {
             await EnsureProfileColumns(db);
             const string query = @"
-                SELECT id, ""orgId"", ""locationId"", name, role, outlet, phone, email, ""joinDate"", ""baseSalary"", ""commissionRate"", target, status, address, ""bankName"", ""bankAccount"", ""bankIfsc"", ""idProofType"", ""idProofRef"", ""addressProofType"", ""addressProofRef"", createdby, createdon, updatedby, updatedon
+                SELECT id, ""orgId"", ""locationId"", name, role, outlet, ""serviceIds"", ""workingHours"", phone, email, ""joinDate"", ""baseSalary"", ""commissionRate"", target, status, address, ""bankName"", ""bankAccount"", ""bankIfsc"", ""idProofType"", ""idProofRef"", ""addressProofType"", ""addressProofRef"", createdby, createdon, updatedby, updatedon
                 FROM staff
             ";
 
@@ -80,10 +80,10 @@ namespace Krios.Services.Krios
             await EnsureProfileColumns(db);
             const string query = @"
                 INSERT INTO staff (
-                    ""orgId"", ""locationId"", name, role, outlet, phone, email, ""joinDate"", ""baseSalary"", ""commissionRate"", target, status, address, ""bankName"", ""bankAccount"", ""bankIfsc"", ""idProofType"", ""idProofRef"", ""addressProofType"", ""addressProofRef"", createdby, createdon, updatedby, updatedon
+                    ""orgId"", ""locationId"", name, role, outlet, ""serviceIds"", ""workingHours"", phone, email, ""joinDate"", ""baseSalary"", ""commissionRate"", target, status, address, ""bankName"", ""bankAccount"", ""bankIfsc"", ""idProofType"", ""idProofRef"", ""addressProofType"", ""addressProofRef"", createdby, createdon, updatedby, updatedon
                 )
                 VALUES (
-                    @orgId, @locationId, @name, @role, @outlet, @phone, @email, @joinDate, @baseSalary, @commissionRate, @target, @status, @address, @bankName, @bankAccount, @bankIfsc, @idProofType, @idProofRef, @addressProofType, @addressProofRef, @createdby, @createdon, @updatedby, @updatedon
+                    @orgId, @locationId, @name, @role, @outlet, @serviceIds, @workingHours, @phone, @email, @joinDate, @baseSalary, @commissionRate, @target, @status, @address, @bankName, @bankAccount, @bankIfsc, @idProofType, @idProofRef, @addressProofType, @addressProofRef, @createdby, @createdon, @updatedby, @updatedon
                 )
                 RETURNING id;
             ";
@@ -124,6 +124,8 @@ namespace Krios.Services.Krios
                     name = @name,
                     role = @role,
                     outlet = @outlet,
+                    ""serviceIds"" = @serviceIds,
+                    ""workingHours"" = @workingHours,
                     phone = @phone,
                     email = @email,
                     ""joinDate"" = @joinDate,
@@ -189,6 +191,8 @@ namespace Krios.Services.Krios
                 name = reader["name"]?.ToString() ?? "",
                 role = reader["role"]?.ToString() ?? "",
                 outlet = reader["outlet"]?.ToString() ?? "",
+                serviceIds = ReadStringOptional(reader, "serviceIds"),
+                workingHours = ReadStringOptional(reader, "workingHours"),
                 phone = reader["phone"]?.ToString() ?? "",
                 email = reader["email"]?.ToString() ?? "",
                 joinDate = ReadDate(reader, "joinDate"),
@@ -220,6 +224,8 @@ namespace Krios.Services.Krios
             db.AddParameter(cmd, "name", DbTypes.Types.String).Value = (entity.name ?? "").Trim();
             db.AddParameter(cmd, "role", DbTypes.Types.String).Value = entity.role ?? "";
             db.AddParameter(cmd, "outlet", DbTypes.Types.String).Value = entity.outlet ?? "";
+            db.AddParameter(cmd, "serviceIds", DbTypes.Types.String).Value = entity.serviceIds ?? "";
+            db.AddParameter(cmd, "workingHours", DbTypes.Types.String).Value = entity.workingHours ?? "";
             db.AddParameter(cmd, "phone", DbTypes.Types.String).Value = (entity.phone ?? "").Trim();
             db.AddParameter(cmd, "email", DbTypes.Types.String).Value = CredentialUtil.NormalizeEmail(entity.email);
             db.AddParameter(cmd, "joinDate", DbTypes.Types.Date).Value = entity.joinDate ?? DateTime.UtcNow.Date;
@@ -398,11 +404,26 @@ namespace Krios.Services.Krios
                   ADD COLUMN IF NOT EXISTS ""idProofType"" VARCHAR(255),
                   ADD COLUMN IF NOT EXISTS ""idProofRef"" VARCHAR(255),
                   ADD COLUMN IF NOT EXISTS ""addressProofType"" VARCHAR(255),
-                  ADD COLUMN IF NOT EXISTS ""addressProofRef"" VARCHAR(255);
+                  ADD COLUMN IF NOT EXISTS ""addressProofRef"" VARCHAR(255),
+                  ADD COLUMN IF NOT EXISTS ""serviceIds"" TEXT,
+                  ADD COLUMN IF NOT EXISTS ""workingHours"" TEXT;
             ";
             var cmd = db.GetCommand(query);
             await db.ExecuteNonQuery(cmd);
             profileColumnsReady = true;
+        }
+
+        private static string ReadStringOptional(DbDataReader reader, string column)
+        {
+            try
+            {
+                var value = reader[column];
+                return value == DBNull.Value ? "" : value?.ToString() ?? "";
+            }
+            catch (IndexOutOfRangeException)
+            {
+                return "";
+            }
         }
 
         private static long ReadLong(DbDataReader reader, string column)

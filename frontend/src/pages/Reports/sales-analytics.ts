@@ -61,25 +61,30 @@ export function inPeriod(dateStr: string, range: PeriodRange) {
 
 export function paidInvoices(invoices: Row[], range: PeriodRange, orgId?: EntityId, locationId?: EntityId) {
   return invoices.filter((inv) => {
-    if (String(inv["status"]) !== "Paid") return false;
-    if (orgId && String(inv["orgId"]) !== orgId) return false;
+    if (!/^paid$/i.test(String(inv["status"] ?? ""))) return false;
+    if (orgId && String(inv["orgId"]) !== String(orgId)) return false;
     if (locationId && locationId !== "all" && String(inv["locationId"]) !== locationId) return false;
     return inPeriod(String(inv["date"] ?? ""), range);
   });
 }
 
+export function invoiceDiscountTotal(inv: Row): number {
+  const explicit =
+    Number(inv["discount"] ?? 0) +
+    Number(inv["membershipDiscount"] ?? 0) +
+    Number(inv["rewardDiscount"] ?? 0) +
+    Number(inv["couponDiscount"] ?? 0) +
+    Number(inv["pointsValue"] ?? 0);
+  if (explicit > 0) return explicit;
+  const subtotal = Number(inv["subtotal"] ?? 0);
+  const tax = Number(inv["tax"] ?? 0);
+  const total = Number(inv["total"] ?? 0);
+  return Math.max(0, Math.round(subtotal + tax - total));
+}
+
 export function summarizeSales(invoices: Row[]): SalesSummary {
   const revenue = invoices.reduce((s, i) => s + Number(i["total"] ?? 0), 0);
-  const discounts = invoices.reduce(
-    (s, i) =>
-      s +
-      Number(i["discount"] ?? 0) +
-      Number(i["membershipDiscount"] ?? 0) +
-      Number(i["rewardDiscount"] ?? 0) +
-      Number(i["couponDiscount"] ?? 0) +
-      Number(i["pointsValue"] ?? 0),
-    0,
-  );
+  const discounts = invoices.reduce((s, i) => s + invoiceDiscountTotal(i), 0);
   const tax = invoices.reduce((s, i) => s + Number(i["tax"] ?? 0), 0);
   const count = invoices.length;
   return {
