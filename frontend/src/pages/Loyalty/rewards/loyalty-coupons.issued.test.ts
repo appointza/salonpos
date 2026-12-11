@@ -75,4 +75,47 @@ describe("issued coupons (wheel redemptions)", () => {
   it("parseIssuedInvoiceId strips Invoice prefix", () => {
     expect(parseIssuedInvoiceId("Invoice INV-30")).toBe("INV-30");
   });
+
+  it("scheme vouchers show INV link id, not redeemedAt date", () => {
+    const withVoucher: Db = {
+      ...db,
+      vouchers: [
+        {
+          id: 9,
+          orgId: 4,
+          locationId: 4,
+          customerId: 17,
+          code: "SAVE50",
+          status: "Redeemed",
+          invoiceId: 42,
+          billId: 42,
+          redeemedAt: "2026-12-05",
+          schemeTitle: "Festive",
+          schemeCode: "FEST",
+        },
+      ],
+      qrOfferRedemptions: [
+        {
+          id: 5,
+          orgId: 4,
+          locationId: 4,
+          customerId: 17,
+          status: "Redeemed",
+          invoiceId: 33,
+          redeemedAt: "2026-12-05",
+          offerTitle: "QR welcome",
+          couponCode: "QR-1",
+        },
+      ],
+    };
+    const rows = listLoyaltyCoupons(withVoucher, { orgId: 4, billSettings: { invoicePrefix: "INV" } as never });
+    const voucher = rows.find((r) => r.id === "9");
+    expect(voucher?.status).toBe("Redeemed");
+    expect(voucher?.redeemedAt).toBe("Invoice INV-42");
+    expect(voucher?.redeemedInvoiceId).toBe("42");
+    expect(voucher?.redeemedAt).not.toMatch(/2026-12-05/);
+    const offer = rows.find((r) => r.id === "5");
+    expect(offer?.redeemedAt).toBe("Invoice INV-33");
+    expect(offer?.redeemedInvoiceId).toBe("33");
+  });
 });

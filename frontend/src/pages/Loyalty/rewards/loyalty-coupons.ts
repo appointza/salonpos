@@ -32,19 +32,27 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
+function invoiceRefFromRow(row: Row) {
+  for (const key of ["referenceId", "invoiceId", "billId"] as const) {
+    const ref = String(row[key] ?? "").trim();
+    if (ref && /^\d+$/.test(ref) && Number(ref) > 0) return ref;
+  }
+  const raw = String(row["redeemedAt"] ?? "").trim().replace(/^Invoice\s+/i, "");
+  if (raw && /^\d+$/.test(raw) && Number(raw) > 0) return raw;
+  return "";
+}
+
 function redeemedInvoiceRef(row: Row, billSettings?: BillSettings) {
-  const ref = String(row["referenceId"] ?? row["invoiceId"] ?? "").trim();
-  if (ref && /^\d+$/.test(ref)) return invoiceDisplayId(ref, billSettings?.invoicePrefix);
+  const ref = invoiceRefFromRow(row);
+  if (ref) return invoiceDisplayId(ref, billSettings?.invoicePrefix);
   const raw = String(row["redeemedAt"] ?? "").trim();
-  const fromLabel = raw.replace(/^Invoice\s+/i, "").trim();
-  if (fromLabel && /^\d+$/.test(fromLabel)) return invoiceDisplayId(fromLabel, billSettings?.invoicePrefix);
   if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return "";
-  return raw;
+  const fromLabel = raw.replace(/^Invoice\s+/i, "").trim();
+  return fromLabel && !/^\d{4}-\d{2}-\d{2}/.test(fromLabel) ? fromLabel : "";
 }
 
 function redeemedInvoiceId(row: Row) {
-  const ref = String(row["referenceId"] ?? row["invoiceId"] ?? "").trim();
-  return ref && /^\d+$/.test(ref) ? ref : "";
+  return invoiceRefFromRow(row);
 }
 
 function mapRedeemedAt(row: Row, billSettings?: BillSettings) {
@@ -54,7 +62,7 @@ function mapRedeemedAt(row: Row, billSettings?: BillSettings) {
   const inv = redeemedInvoiceRef(row, billSettings);
   const raw = redeemedInvoiceId(row);
   return {
-    text: inv ? `Invoice ${inv}` : String(row["redeemedAt"] ?? ""),
+    text: inv ? `Invoice ${inv}` : "",
     invoiceId: raw,
   };
 }
@@ -79,6 +87,9 @@ function mapSchemeVoucher(db: Db, row: Row, billSettings?: BillSettings): Loyalt
     customerId && customerId !== "0"
       ? customerDisplayName(db, customerId) || "Customer"
       : "Walk-in";
+  const status: LoyaltyCouponStatus =
+    poolStatus === "Used" ? "Redeemed" : poolStatus === "Expired" ? "Expired" : "Active";
+  const redeemed = mapRedeemedAt({ ...row, status }, billSettings);
   return {
     id: String(row.id),
     code: String(row["code"] ?? row.id),
@@ -87,10 +98,10 @@ function mapSchemeVoucher(db: Db, row: Row, billSettings?: BillSettings): Loyalt
     type: "Coupon",
     title: String(row["schemeTitle"] ?? "Coupon"),
     detail: String(row["schemeCode"] ?? "Scheme"),
-    status: poolStatus === "Used" ? "Redeemed" : poolStatus === "Expired" ? "Expired" : "Active",
+    status,
     issuedAt: String(row["issuedAt"] ?? ""),
-    redeemedAt: String(row["redeemedAt"] ?? ""),
-    redeemedInvoiceId: "",
+    redeemedAt: redeemed.text,
+    redeemedInvoiceId: redeemed.invoiceId,
     expiresAt: "",
     orgId: String(row["orgId"] ?? ""),
     locationId: String(row["locationId"] ?? ""),
