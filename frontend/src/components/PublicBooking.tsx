@@ -992,11 +992,13 @@ export function PublicBooking({
                 ? " — checking referral…"
                 : codeCheck?.timedOut
                   ? " — referral on file (verification timed out; you can still book)."
+                : phoneReady && serviceIds.length === 0
+                  ? " — referral saved; pick a service to confirm it applies on this booking."
                 : phoneReady && codeCheck?.applies === false
                   ? " — it will not apply (first service booking at this salon only, once per guest)."
                   : phoneReady && codeCheck?.applies
                     ? " — it applies on this first service booking only, once."
-                    : " — referral saved; applies on your first service booking when you add services."}
+                    : " — referral saved; pick a service to confirm it applies on this booking."}
             </p>
           ) : (
           <p className="mt-1 text-sm text-muted-foreground">

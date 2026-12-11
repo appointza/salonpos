@@ -157,6 +157,15 @@ export function validateWalkInCodeLocal(
       return { ok: false, reason: "Use a friend's code, not your own" };
     }
     const who = String(referrer["name"] ?? "").trim();
+    const whoLabel = who ? `${who}'s code` : "Referral code";
+    // No service picked yet — code is valid; eligibility is confirmed after a service is selected.
+    if (shop?.hasService === false) {
+      return {
+        ok: true,
+        kind: "referral",
+        label: `${whoLabel} saved — pick a service to confirm it applies`,
+      };
+    }
     const claim = canClaimReferralAtShop(db, {
       orgId,
       locationId: shop?.locationId ?? "",
@@ -168,7 +177,7 @@ export function validateWalkInCodeLocal(
         ok: true,
         kind: "referral",
         applies: false,
-        label: `${who ? `${who}'s code` : "Referral code"} is valid, but ${claim.reason?.toLowerCase() ?? "it cannot be used"}`,
+        label: `${whoLabel} is valid, but ${claim.reason?.toLowerCase() ?? "it cannot be used"}`,
         reason: claim.reason,
       };
     }
