@@ -64,12 +64,17 @@ export function InvoicePrintPage() {
   }, [canPrint, ready, row, settings, org.name, org.logo, allRows]);
 
   if (!row && ready) {
-    return <p className="p-6 text-sm text-muted-foreground">Invoice not found.</p>;
+    return (
+      <main className="min-h-dvh bg-background p-6 text-center text-sm text-muted-foreground">
+        Invoice not found.
+      </main>
+    );
   }
 
   return (
-    <div className="p-6 text-center text-sm text-muted-foreground">
-      Preparing print… You can close this tab after printing.
-    </div>
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-background p-6 text-center text-sm text-muted-foreground">
+      <p>Preparing print…</p>
+      <p className="mt-1 text-xs">You can close this tab after printing.</p>
+    </main>
   );
 }
