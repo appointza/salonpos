@@ -77,6 +77,9 @@ export type SessionUser = {
   language?: string;
   staffId?: EntityId;
   locationId?: EntityId;
+  roleName?: string;
+  viewPaths?: string;
+  editPaths?: string;
 };
 
 function withStaffLink(user: SessionUser): SessionUser {
@@ -135,7 +138,7 @@ type Ctx = {
   signIn: (
     email: string,
     role: Role,
-    profile?: Partial<Pick<SessionUser, "id" | "name" | "phone" | "orgId" | "staffId" | "locationId" | "language">>,
+    profile?: Partial<Pick<SessionUser, "id" | "name" | "phone" | "orgId" | "staffId" | "locationId" | "language" | "roleName" | "viewPaths" | "editPaths">>,
   ) => SessionUser;
   patchUser: (partial: Partial<SessionUser>) => void;
   signOut: () => void;
@@ -186,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(
-    (email: string, role: Role, profile?: Partial<Pick<SessionUser, "id" | "name" | "phone" | "orgId" | "staffId" | "locationId" | "language">>) => {
+    (email: string, role: Role, profile?: Partial<Pick<SessionUser, "id" | "name" | "phone" | "orgId" | "staffId" | "locationId" | "language" | "roleName" | "viewPaths" | "editPaths">>) => {
       const next = withStaffLink({
         id: profile?.id ?? 0,
         orgId: profile?.orgId !== undefined ? profile.orgId : role === "SUPER_ADMIN" ? null : null,
@@ -194,9 +197,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         email,
         phone: profile?.phone ?? "",
         role,
-        language: profile?.language,
-        staffId: profile?.staffId,
-        locationId: profile?.locationId,
+        ...(profile?.language ? { language: profile.language } : {}),
+        ...(profile?.staffId ? { staffId: profile.staffId } : {}),
+        ...(profile?.locationId ? { locationId: profile.locationId } : {}),
+        ...(profile?.roleName ? { roleName: profile.roleName } : {}),
+        ...(profile?.viewPaths ? { viewPaths: profile.viewPaths } : {}),
+        ...(profile?.editPaths ? { editPaths: profile.editPaths } : {}),
       });
       setUser(next);
       persistUser(next);

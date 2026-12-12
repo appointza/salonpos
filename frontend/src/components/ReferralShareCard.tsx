@@ -72,6 +72,9 @@ export function ReferralShareCard({
       {bookUrl ? (
         <p className="mt-2 break-all font-mono text-[11px] text-primary">{bookUrl}</p>
       ) : null}
+      {walkInUrl ? (
+        <p className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{walkInUrl}</p>
+      ) : null}
       {earn ? <p className="mt-2 text-sm font-medium text-foreground">{earn}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {bookUrl ? (

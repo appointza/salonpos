@@ -29,7 +29,7 @@ import {
   WHEEL_SEGMENTS,
 } from "@/pages/LoyaltyQr/qr-loyalty";
 import {
-  guestRewardGamesForOrgRow,
+  guestRewardGamesForTier,
   publicBookingSettingsForOrg,
   usePublicBookingSettings,
 } from "@/pages/Book/public-booking-settings";
@@ -257,10 +257,10 @@ export function WalkInTerminal({
     const base = uniquePrizeCatalog(here.length ? here : all);
     return rewardsEligibleForGuestTier(base, guestTier);
   }, [allRows, activeOrgId, effLocationId, guestTier]);
-  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGamesForOrgRow(
-    allRows,
-    activeOrgId,
-    guestTier,
+  const { scratch: showScratchGame, wheel: showWheelGame } = guestRewardGamesForTier(
+    bookingSettings,
+    rewardDist,
+    guestTier || "Bronze",
   );
   const rewardMode = showWheelGame || showScratchGame ? "reward" : null;
   const phoneReady = isValidPhone(phone);

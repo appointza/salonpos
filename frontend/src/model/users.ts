@@ -96,6 +96,9 @@ export class UserLoginRes {
   email: string = "";
   name: string = "";
   role: string = "";
+  roleName: string = "";
+  viewPaths: string = "";
+  editPaths: string = "";
   organizationId: number = 0;
   orgId: number = 0;
   locationId: number = 0;

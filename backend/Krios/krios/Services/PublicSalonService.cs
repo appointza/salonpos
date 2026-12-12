@@ -597,7 +597,7 @@ namespace Krios.Services.Krios
         status = "Approved",
         verification = "Public walk-in",
         rewardEarned = "Checked in",
-        visitAt = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm"),
+        visitAt = SalonClock.Stamp(),
         createdby = "system",
         updatedby = "system",
       };
@@ -610,7 +610,7 @@ namespace Krios.Services.Krios
       await customerService.UpdateTransaction(db, customer);
 
       var guestMode = NormalizeGuestGameGlobalMode(org.publicBookingShowPrizeWheel, org.publicBookingShowScratchCard, org.walkInRewardMode);
-      var games = GuestGamesForTier(guestMode, customer.tier);
+      var games = GuestGameRules.ForTier(guestMode, customer.tier, org.rewardCustomerTierWeights);
 
       return new PublicWalkInCheckInRes
       {
@@ -666,9 +666,9 @@ namespace Krios.Services.Krios
       try
       {
         var matches = await customerService.FindAllByPhone(db, orgKey, req.phone.Trim());
-        Customer customer = matches.FirstOrDefault(c => c.locationId == locId)
-          ?? matches.FirstOrDefault()
-          ?? new Customer
+        Customer? customer = matches.FirstOrDefault(c => c.locationId == locId);
+        if (customer == null)
+          customer = new Customer
           {
             orgId = orgKey,
             locationId = locId,
@@ -1020,7 +1020,7 @@ namespace Krios.Services.Krios
       string? birthday)
     {
       var matches = await customerService.FindAllByPhone(db, orgKey, phone.Trim());
-      var customer = matches.FirstOrDefault(c => c.locationId == locId) ?? matches.FirstOrDefault();
+      var customer = matches.FirstOrDefault(c => c.locationId == locId);
       if (customer == null)
       {
         customer = new Customer

@@ -60,7 +60,12 @@ export function BillEditor() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
         <div className="rounded-xl border border-border bg-muted/40 p-3 print:border-0 print:bg-transparent print:p-0">
-          <BillPreview settings={form} salonName={org.name} logo={org.logo} />
+          <BillPreview
+            settings={form}
+            salonName={org.name}
+            logo={org.logo}
+            billNo={invoiceDisplayId("1024", form.invoicePrefix)}
+          />
         </div>
 
         <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2 print:hidden">

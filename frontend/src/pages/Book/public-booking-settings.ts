@@ -156,27 +156,15 @@ export function guestRewardGamesForTier(
   };
 }
 
-/** Warnings when a tier's game is disabled by the global guest setting. */
+/**
+ * Global mode is the master switch. Turning scratch or wheel off is intentional,
+ * so Settings does not warn that a tier's other game is hidden.
+ */
 export function guestRewardGlobalWarnings(
-  settings: PublicBookingSettings,
-  rewardDist: RewardDistributionConfig,
+  _settings: PublicBookingSettings,
+  _rewardDist: RewardDistributionConfig,
 ): string[] {
-  const mode = settings.globalMode;
-  if (mode === "off") return [];
-  const warnings: string[] = [];
-  for (const tier of CUSTOMER_TIERS) {
-    const tierGames = gamesForCustomer(rewardDist, tier);
-    const effective = guestRewardGamesForTier(settings, rewardDist, tier);
-    if (tierGames.scratch && !effective.scratch) {
-      const channel = mode === "wheel" ? "Scratch card is off" : `Scratch is disabled globally (${mode})`;
-      warnings.push(`${tier} uses Scratch card, but ${channel} — ${tier} guests will get no scratch game.`);
-    }
-    if (tierGames.wheel && !effective.wheel) {
-      const channel = mode === "scratch" ? "Wheel is off" : `Wheel is disabled globally (${mode})`;
-      warnings.push(`${tier} uses Wheel, but ${channel} — ${tier} guests will get no wheel game.`);
-    }
-  }
-  return warnings;
+  return [];
 }
 
 export function guestRewardGamesForOrgRow(

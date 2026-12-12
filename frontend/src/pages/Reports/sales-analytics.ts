@@ -63,7 +63,7 @@ export function paidInvoices(invoices: Row[], range: PeriodRange, orgId?: Entity
   return invoices.filter((inv) => {
     if (!/^paid$/i.test(String(inv["status"] ?? ""))) return false;
     if (orgId && String(inv["orgId"]) !== String(orgId)) return false;
-    if (locationId && locationId !== "all" && String(inv["locationId"]) !== locationId) return false;
+    if (locationId != null && String(locationId) !== "" && String(locationId) !== "all" && String(inv["locationId"]) !== String(locationId)) return false;
     return inPeriod(String(inv["date"] ?? ""), range);
   });
 }
@@ -96,29 +96,87 @@ export function summarizeSales(invoices: Row[]): SalesSummary {
   };
 }
 
-/** Parse `Haircut x1, Shampoo x2` style invoice items. */
-export function revenueByServices(invoices: Row[]): RevenueRow[] {
+export type InvoiceItemPart = { name: string; qty: number; lineValue: number };
+
+/** `Hair Ironing x1 @400` or legacy `Hair Ironing x1` (price then comes from commissions or the catalogue). */
+export function parseInvoiceItems(items: string): InvoiceItemPart[] {
+  return String(items ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((part) => {
+      const priceMatch = part.match(/@(\d+(?:\.\d+)?)\s*$/);
+      const lineValue = priceMatch ? Number(priceMatch[1]) : 0;
+      const rest = part.replace(/@(\d+(?:\.\d+)?)\s*$/, "").trim();
+      const qtyMatch = rest.match(/x(\d+)\s*$/i);
+      const qty = qtyMatch ? Number(qtyMatch[1]) : 1;
+      const name = rest.replace(/\s+x\d+\s*$/i, "").trim() || rest || part;
+      return { name, qty, lineValue: Number.isFinite(lineValue) ? lineValue : 0 };
+    });
+}
+
+function lineWeights(inv: Row, parts: InvoiceItemPart[], commissions: Row[], services: Row[]) {
+  const invId = String(inv.id);
+  return parts.map((part) => {
+    if (part.lineValue > 0) return part.lineValue;
+    const fromCommission = commissions
+      .filter((c) => String(c["invoiceId"]) === invId && String(c["item"] ?? "").trim().toLowerCase() === part.name.toLowerCase())
+      .reduce((sum, c) => sum + Number(c["baseAmount"] ?? 0), 0);
+    if (fromCommission > 0) return fromCommission;
+    const service = services.find((s) => String(s["name"] ?? "").trim().toLowerCase() === part.name.toLowerCase());
+    const price = Number(service?.["price"] ?? 0);
+    if (price > 0) return price * (part.qty || 1);
+    return 0;
+  });
+}
+
+/** Split an invoice total across lines in proportion to line value. Remainder goes to the largest fractional share. */
+export function allocateByLineValue(total: number, weights: number[]) {
+  const roundedTotal = Math.round(total);
+  if (!weights.length) return [];
+  const sum = weights.reduce((s, w) => s + (w > 0 ? w : 0), 0);
+  if (sum <= 0) {
+    const each = roundedTotal / weights.length;
+    const floors = weights.map(() => Math.floor(each));
+    let remainder = roundedTotal - floors.reduce((s, n) => s + n, 0);
+    for (let i = 0; i < floors.length && remainder > 0; i++) {
+      floors[i] = (floors[i] ?? 0) + 1;
+      remainder -= 1;
+    }
+    return floors;
+  }
+  const raw = weights.map((w) => (roundedTotal * Math.max(0, w)) / sum);
+  const floors = raw.map((n) => Math.floor(n));
+  let remainder = roundedTotal - floors.reduce((s, n) => s + n, 0);
+  const order = raw
+    .map((n, i) => ({ i, frac: n - Math.floor(n) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (const slot of order) {
+    if (remainder <= 0) break;
+    floors[slot.i] = (floors[slot.i] ?? 0) + 1;
+    remainder -= 1;
+  }
+  return floors;
+}
+
+/** Parse invoice lines and attribute invoice.total in proportion to each line's value. */
+export function revenueByServices(invoices: Row[], commissions: Row[] = [], services: Row[] = []): RevenueRow[] {
   const map = new Map<string, { revenue: number; count: number }>();
   for (const inv of invoices) {
     const share = Number(inv["total"] ?? 0);
-    const parts = String(inv["items"] ?? "")
-      .split(",")
-      .map((p) => p.trim())
-      .filter(Boolean);
+    const parts = parseInvoiceItems(String(inv["items"] ?? ""));
     if (!parts.length) {
       const key = "Other";
       const prev = map.get(key) ?? { revenue: 0, count: 0 };
       map.set(key, { revenue: prev.revenue + share, count: prev.count + 1 });
       continue;
     }
-    const each = share / parts.length;
-    for (const part of parts) {
-      const name = part.replace(/\s+x\d+$/i, "").trim() || part;
-      const qtyMatch = part.match(/x(\d+)$/i);
-      const qty = qtyMatch ? Number(qtyMatch[1]) : 1;
-      const prev = map.get(name) ?? { revenue: 0, count: 0 };
-      map.set(name, { revenue: prev.revenue + each, count: prev.count + qty });
-    }
+    const weights = lineWeights(inv, parts, commissions, services);
+    const amounts = allocateByLineValue(share, weights);
+    parts.forEach((part, i) => {
+      const prev = map.get(part.name) ?? { revenue: 0, count: 0 };
+      map.set(part.name, { revenue: prev.revenue + (amounts[i] ?? 0), count: prev.count + (part.qty || 1) });
+    });
   }
   return [...map.entries()]
     .map(([name, v]) => ({ name, revenue: Math.round(v.revenue), count: v.count }))

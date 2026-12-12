@@ -84,12 +84,13 @@ export function toggleStaffId(selected: string[], id: string) {
   return selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id];
 }
 
-export function eachDateInclusive(from: string, to: string) {
+export function eachDateInclusive(from: string, to: string, maxDays = 92) {
   const start = new Date(`${String(from).slice(0, 10)}T12:00:00`);
   const end = new Date(`${String(to).slice(0, 10)}T12:00:00`);
   const dates: string[] = [];
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return dates;
-  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+  const cap = Math.max(1, maxDays);
+  for (let d = new Date(start), n = 0; d <= end && n < cap; d.setDate(d.getDate() + 1), n += 1) {
     dates.push(
       `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`,
     );

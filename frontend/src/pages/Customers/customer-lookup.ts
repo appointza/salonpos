@@ -6,7 +6,7 @@ export function normalizePhone(phone: string) {
   return phone.replace(/\D/g, "").slice(-10);
 }
 
-/** Customers belong to one organisation. The same phone is one profile; a visit records a service on that profile. */
+/** Same phone at two outlets is two profiles. Pass locationId to keep one outlet. */
 export function customersForOutlet(
   customers: Row[],
   orgId: EntityId | number,

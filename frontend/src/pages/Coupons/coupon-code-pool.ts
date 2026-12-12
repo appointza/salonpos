@@ -254,9 +254,9 @@ export function couponHasCodePool(db: Db, couponId: EntityId) {
   return poolCodesForCoupon(db, couponId).some((v) => str(v, "poolGenerated") === "Yes");
 }
 
-export function isMasterSchemeCodeRedeemable(db: Db, coupon: Row) {
-  if (!shouldGenerateCodePool(coupon)) return true;
-  return !couponHasCodePool(db, String(coupon.id));
+/** Scheme reference codes stay valid at POS even when a unique-code pool also exists. */
+export function isMasterSchemeCodeRedeemable(_db: Db, _coupon: Row) {
+  return true;
 }
 
 export function discountTypeLabel(type: string) {

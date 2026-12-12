@@ -29,7 +29,10 @@ export function Page() {
     [allRows.invoices, range, orgId, locationId],
   );
   const summary = useMemo(() => summarizeSales(invoices), [invoices]);
-  const byService = useMemo(() => revenueByServices(invoices), [invoices]);
+  const byService = useMemo(
+    () => revenueByServices(invoices, allRows.commissions ?? [], allRows.services ?? []),
+    [invoices, allRows.commissions, allRows.services],
+  );
   const byStylist = useMemo(
     () => revenueByStylists(allRows.commissions ?? [], invoices, range, allRows.staff ?? []),
     [allRows.commissions, allRows.staff, invoices, range],

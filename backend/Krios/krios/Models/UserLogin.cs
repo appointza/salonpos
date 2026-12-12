@@ -13,6 +13,11 @@ namespace Krios.Models.Krios
         public string email { get; set; } = "";
         public string name { get; set; } = "";
         public string role { get; set; } = "";
+        /** Named workspace role (Owner, Receptionist). Login `role` stays the code. */
+        public string roleName { get; set; } = "";
+        /** Comma-separated screen paths, or "all". */
+        public string viewPaths { get; set; } = "";
+        public string editPaths { get; set; } = "";
         public long organizationId { get; set; }
         public long orgId { get; set; }
         public long locationId { get; set; }

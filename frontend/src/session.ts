@@ -27,6 +27,11 @@ export type WorkspaceSession = {
   language?: string;
   staffId?: EntityId;
   locationId?: EntityId;
+  /** Named role such as Receptionist. `role` stays the login code. */
+  roleName?: string;
+  /** Screen paths from the role row, or "all". */
+  viewPaths?: string;
+  editPaths?: string;
 };
 
 export type StoredCustomerSession = { userId?: number; name: string; phone: string; since: string };

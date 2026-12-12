@@ -1,6 +1,7 @@
 import type { EntityId } from "@/ids";
 import type { Row } from "@/store";
 import { toMinutes } from "@/pages/Book/booking";
+import { salonToday } from "@/pages/Book/salon-time";
 
 export const LATE_GRACE_MIN = 5;
 export const EARLY_GRACE_MIN = 10;
@@ -162,6 +163,7 @@ export function deriveAttendanceRows(opts: {
   shifts: Row[];
   punches: Row[];
   leaves: Row[];
+  today?: string;
 }) {
   const rows: DerivedAttendance[] = [];
   for (const person of opts.staff) {
@@ -171,7 +173,24 @@ export function deriveAttendanceRows(opts: {
       const punch = punchOn(opts.punches, id, date);
       const leave = approvedLeaveOn(opts.leaves, id, date);
       if (!shift && !punch && !leave) continue;
-      rows.push(deriveAttendanceDay({ date, staff: person, shift, punch, leave }));
+      rows.push(deriveAttendanceDay({ date, staff: person, shift, punch, leave, today: opts.today }));
+    }
+  }
+  const today = opts.today ?? salonToday();
+  if (today >= opts.from && today <= opts.to) {
+    for (const person of opts.staff) {
+      const id = String(person.id);
+      if (rows.some((r) => String(r.staffId) === id && r.date === today)) continue;
+      rows.push(
+        deriveAttendanceDay({
+          date: today,
+          staff: person,
+          shift: shiftOn(opts.shifts, id, today),
+          punch: punchOn(opts.punches, id, today),
+          leave: approvedLeaveOn(opts.leaves, id, today),
+          today,
+        }),
+      );
     }
   }
   return rows.sort((a, b) => (a.date === b.date ? a.staffName.localeCompare(b.staffName) : b.date.localeCompare(a.date)));

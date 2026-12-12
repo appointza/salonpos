@@ -571,19 +571,17 @@ export function PublicBooking({
     return slotsInWindow(slotWindow.open, slotWindow.close, duration, step).map((t) => {
       const at = slotTimestamp(date, t);
       const tooSoon = Number.isFinite(at) && at < soonest;
-      const free =
-        !tooSoon &&
-        bookingStaff.some((s) =>
-          isSlotFree(appointments, {
-            staff: String(s["name"]),
-            staffId: s.id,
-            date,
-            time: t,
-            duration,
-            locationId: location.locationId,
-          }),
-        );
-      return { time: t, free, tooSoon };
+      const taken = !bookingStaff.some((s) =>
+        isSlotFree(appointments, {
+          staff: String(s["name"]),
+          staffId: s.id,
+          date,
+          time: t,
+          duration,
+          locationId: location.locationId,
+        }),
+      );
+      return { time: t, free: !tooSoon && !taken, tooSoon, taken };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointments, staffName, date, duration, service, location?.locationId, bookingStaff, slotWindow, bookingRules, staffOff]);
@@ -1537,12 +1535,15 @@ export function PublicBooking({
                       type="button"
                       disabled={!s.free}
                       onClick={() => setTime(s.time)}
+                      title={s.taken ? "Already booked" : s.tooSoon ? "That time has passed or is inside the minimum notice" : undefined}
                       className={`rounded-md border px-2 py-1.5 text-xs ${
                         time === s.time
                           ? "border-primary bg-primary text-primary-foreground"
                           : s.free
                             ? "border-border hover:border-primary"
-                            : "cursor-not-allowed border-dashed border-border text-muted-foreground line-through"
+                            : s.taken
+                              ? "cursor-not-allowed border-border bg-muted text-muted-foreground"
+                              : "cursor-not-allowed border-dashed border-border text-muted-foreground line-through"
                       }`}
                     >
                       {s.time}

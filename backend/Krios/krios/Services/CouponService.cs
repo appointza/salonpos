@@ -139,6 +139,19 @@ namespace Krios.Services.Krios
             return entity;
         }
 
+        private async Task EnsureUniqueSchemeCode(IDb db, Coupon entity)
+        {
+            var code = (entity.code ?? "").Trim();
+            if (entity.orgId <= 0 || string.IsNullOrEmpty(code)) return;
+            var rows = await SelectTransaction(db, new CouponSelectReq { orgId = entity.orgId });
+            var dup = rows.FirstOrDefault(c =>
+                c.id != entity.id
+                && !string.Equals(c.status, "Inactive", StringComparison.OrdinalIgnoreCase)
+                && string.Equals((c.code ?? "").Trim(), code, StringComparison.OrdinalIgnoreCase));
+            if (dup != null)
+                throw new AppException(AppException.ErrorCodes.BadRequest, "This reference code is already used by another scheme.");
+        }
+
         private static void ValidateCouponSchemeDates(Coupon entity)
         {
             if (entity.validityStart.HasValue && entity.validityEnd.HasValue
@@ -154,6 +167,7 @@ namespace Krios.Services.Krios
         public async Task InsertTransaction(IDb db, Coupon entity)
         {
             ValidateCouponSchemeDates(entity);
+            await EnsureUniqueSchemeCode(db, entity);
             const string query = @"
                 INSERT INTO coupons (
                     ""orgId"", ""locationId"", code, ""codePrefix"", ""codeSuffix"", ""codeStartNumber"", ""codeLength"", ""couponQuantity"", ""autoGenerateCodes"", ""eligibleLocationIds"", ""allowWithOtherDiscounts"", ""allowWithLoyalty"", title, description, ""discountType"", ""discountValue"", ""maxDiscount"", ""flatPrice"", ""buyQty"", ""freeQty"", ""freeItemName"", ""appliesTo"", ""targetIds"", ""targetNames"", ""minBillAmount"", ""minQuantity"", ""minBookingValue"", ""customerSegment"", ""targetCustomerId"", ""discountSlabs"", ""inactiveDays"", ""staffId"", ""paymentMethod"", ""firstAppointmentOnly"", ""advanceBookingDays"", ""validityStart"", ""validityEnd"", ""validDays"", ""validTimeStart"", ""validTimeEnd"", ""flashEndsAt"", ""usageLimitMode"", ""totalUsageLimit"", ""perCustomerLimit"", ""usageCount"", status, ""campaignTag"", createdby, createdon, updatedby, updatedon
@@ -196,6 +210,7 @@ namespace Krios.Services.Krios
         public async Task<bool> UpdateTransaction(IDb db, Coupon entity)
         {
             ValidateCouponSchemeDates(entity);
+            await EnsureUniqueSchemeCode(db, entity);
             const string query = @"
                 UPDATE coupons SET
                     ""orgId"" = @orgId,
@@ -355,12 +370,6 @@ namespace Krios.Services.Krios
                     return res;
                 }
 
-                var pool = await voucherService.SelectTransaction(db, new VoucherSelectReq { orgId = req.orgId, couponId = coupon.id });
-                if (pool.Any(v => string.Equals(v.poolGenerated, "Yes", StringComparison.OrdinalIgnoreCase)))
-                {
-                    res.reason = "This campaign uses unique codes — enter one from the code pool";
-                    return res;
-                }
             }
 
             if (voucher == null && req.alreadyAppliedCouponIds.Contains(coupon.id))

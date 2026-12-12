@@ -101,7 +101,7 @@ export function CustomerDetailPage() {
   useEffect(() => {
     const oid = Number(org.orgId);
     const cid = Number(customerId);
-    if (!oid || !cid || !detail) {
+    if (!oid || !cid) {
       setLoyaltyRows(null);
       setLoyaltyPoints(null);
       return;
