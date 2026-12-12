@@ -58,7 +58,7 @@ export function Page() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Select value={period} onValueChange={(v) => setPeriod(v as ReportPeriod)}>
-            <SelectTrigger className="w-full sm:w-[140px]"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="w-full sm:w-[140px]" aria-label="Report period"><SelectValue /></SelectTrigger>
             <SelectContent>
               {PERIOD_OPTIONS.map((o) => (
                 <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -72,7 +72,7 @@ export function Page() {
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Revenue" value={`₹${summary.revenue.toLocaleString("en-IN")}`} />
+        <Stat testId="reports-revenue" label="Revenue" value={`₹${summary.revenue.toLocaleString("en-IN")}`} />
         <Stat label="Invoices" value={String(summary.invoices)} />
         <Stat label="Discounts" value={`₹${summary.discounts.toLocaleString("en-IN")}`} />
         <Stat label="Avg ticket" value={`₹${summary.avgTicket.toLocaleString("en-IN")}`} />
@@ -86,11 +86,11 @@ export function Page() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, testId }: { label: string; value: string; testId?: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
       <p className="text-xs tracking-wide text-muted-foreground uppercase">{label}</p>
-      <p className="font-display mt-1 text-2xl font-semibold">{value}</p>
+      <p className="font-display mt-1 text-2xl font-semibold" data-testid={testId}>{value}</p>
     </div>
   );
 }

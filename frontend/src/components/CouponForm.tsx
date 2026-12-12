@@ -59,16 +59,18 @@ export function CouponForm({
         <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Coupon scheme</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label>Coupon name</Label>
+            <Label htmlFor="coupon-title">Coupon name</Label>
             <Input
+              id="coupon-title"
               value={String(value["title"] ?? "")}
               onChange={(e) => onChange({ ...value, title: e.target.value })}
               placeholder="Birthday Offer"
             />
           </div>
           <div className="space-y-1.5">
-            <Label>Scheme reference code</Label>
+            <Label htmlFor="coupon-code">Scheme reference code</Label>
             <Input
+              id="coupon-code"
               value={String(value["code"] ?? "")}
               onChange={(e) =>
                 onChange({
@@ -137,8 +139,9 @@ export function CouponForm({
         {(discountType === "percentage" || discountType === "fixed_amount") && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>{discountType === "percentage" ? "Percentage" : "Amount (₹)"}</Label>
+              <Label htmlFor="coupon-discount-value">{discountType === "percentage" ? "Percentage" : "Amount (₹)"}</Label>
               <Input
+                id="coupon-discount-value"
                 type="number"
                 min={0}
                 value={Number(value["discountValue"] ?? 0)}

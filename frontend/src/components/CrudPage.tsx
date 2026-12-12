@@ -452,7 +452,7 @@ export function CrudPage({
             <Badge variant="secondary" className="font-normal">
               {t("Outlet")} · {scopeLabel}
             </Badge>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span data-testid="tenant-scope" className="font-mono text-[11px] text-muted-foreground">
               {org.orgId} / {location?.locationId ?? "all"}
             </span>
           </div>
@@ -710,7 +710,7 @@ export function CrudPage({
                   onValueChange={(v) => setEditing(applyOutletFields({ ...editing, locationId: Number(v) }))}
                   disabled={readOnly}
                 >
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="crud-location" data-testid="crud-location" className="w-full" aria-label={t("Outlet")}>
                     <SelectValue placeholder={t("Select outlet…")} />
                   </SelectTrigger>
                   <SelectContent>

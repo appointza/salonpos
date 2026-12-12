@@ -206,7 +206,7 @@ export function AdminDashboard() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Select value={period} onValueChange={(v) => setPeriod(v as ReportPeriod)}>
-          <SelectTrigger className="w-[140px]"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="w-[140px]" aria-label="Report period"><SelectValue /></SelectTrigger>
           <SelectContent>
             {PERIOD_OPTIONS.map((o) => (
               <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
@@ -219,7 +219,7 @@ export function AdminDashboard() {
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <DashStat icon={IndianRupee} label="Collected revenue" value={statsReady ? `₹${revenue.toLocaleString("en-IN")}` : "…"} hint={statsReady ? `${range.label} · ${sales.invoices} invoices` : "Loading invoices"} />
+        <DashStat testId="dash-collected-revenue" icon={IndianRupee} label="Collected revenue" value={statsReady ? `₹${revenue.toLocaleString("en-IN")}` : "…"} hint={statsReady ? `${range.label} · ${sales.invoices} invoices` : "Loading invoices"} />
         <DashStat icon={CalendarDays} label="Open bookings" value={String(upcoming.length)} hint="Pending + confirmed" />
         <DashStat icon={Users} label="Customers" value={String((db["customers"] ?? []).length)} hint="Across outlets in view" />
         <DashStat icon={Star} label="Avg. rating" value={String(avgRating)} hint={`${ratings.length} feedback entries`} />
@@ -308,7 +308,7 @@ export function AdminDashboard() {
               <p className="text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Today's check-ins</p>
               <Eye className="size-4 text-muted-foreground" />
             </div>
-            <p className="font-display mt-4 text-4xl tracking-tight">{todayCheckins}</p>
+            <p className="font-display mt-4 text-4xl tracking-tight" data-testid="dash-today-checkins">{todayCheckins}</p>
             <p className="mt-1 text-xs text-muted-foreground">{returning} returning on approved visits</p>
           </div>
         </div>

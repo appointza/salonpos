@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {canViewHere ? (
             children
           ) : (
-            <div className="rounded-xl border border-border bg-card p-8 text-sm">
+            <div data-testid="access-denied" className="rounded-xl border border-border bg-card p-8 text-sm">
               <p className="font-medium">You do not have access to this screen.</p>
               <Button asChild className="mt-4" variant="outline">
                 <a href={firstAllowedPath(allowedNav)}>{t("Go to your home screen")}</a>
