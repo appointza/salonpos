@@ -1,6 +1,7 @@
 import type { EntityId } from "@/ids";
 import type { Db, Row } from "@/store";
 import { isRowActive } from "@/pages/Book/row-active";
+import { salonTimestamp } from "@/pages/Book/salon-time";
 
 export const toMinutes = (t: string) => {
   const [h, m] = t.split(":").map(Number);
@@ -129,12 +130,9 @@ export function serviceDurationMinutes(value: unknown, fallback = 60) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-/** Local instant for a calendar date + HH:mm (avoids Invalid Date from ISO strings). */
+/** Salon-zone instant for a calendar date + HH:mm (IST, not the browser zone). */
 export function slotTimestamp(date: string, time: string) {
-  const [y, mo, d] = String(date).slice(0, 10).split("-").map(Number);
-  const [hh, mm] = String(time).split(":").map(Number);
-  if (!y || !mo || !d) return Number.NaN;
-  return new Date(y, mo - 1, d, hh || 0, mm || 0, 0, 0).getTime();
+  return salonTimestamp(date, time);
 }
 
 /** This stylist's roster that day, otherwise the salon's opening hours. Never uses another stylist's shift. */

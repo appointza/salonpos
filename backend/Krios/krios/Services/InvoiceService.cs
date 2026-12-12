@@ -313,7 +313,7 @@ namespace Krios.Services.Krios
                     customer = customer.name,
                     outlet = req.outletName,
                     date = today,
-                    items = string.Join(", ", req.lines.Select(l => $"{l.name} x{l.qty}")),
+                    items = string.Join(", ", req.lines.Select(l => $"{l.name} x{l.qty} @{l.price}")),
                     subtotal = quote.subtotal,
                     discount = quote.otherDiscount,
                     membershipDiscount = quote.membershipDiscount,

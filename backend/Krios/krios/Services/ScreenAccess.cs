@@ -1,0 +1,286 @@
+namespace Krios.Services.Krios
+{
+    public sealed class RoleGrant
+    {
+        public string Name { get; init; } = "";
+        public string Code { get; init; } = "";
+        public string View { get; init; } = "";
+        public string Edit { get; init; } = "";
+        public string Status { get; init; } = "";
+    }
+
+    public sealed class AccessProfile
+    {
+        public bool SuperAdmin { get; init; }
+        public long OrgId { get; init; }
+        public long LocationId { get; init; }
+        public long StaffId { get; init; }
+        public bool IsStylist { get; init; }
+        public string View { get; init; } = "";
+        public string Edit { get; init; } = "";
+        public string RoleName { get; init; } = "";
+        public string RoleCode { get; init; } = "";
+
+        public bool AllOutlets =>
+            SuperAdmin || string.Equals((View ?? "").Trim(), "all", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Role screen permissions and outlet clamp. Pure so it can be unit-tested without a database.
+    /// Owner (view "all") may use every outlet. Anyone else with an assigned locationId is clamped to it.
+    /// </summary>
+    public static class ScreenAccess
+    {
+        public static readonly string[] ReceptionistPaths =
+        {
+            "/dashboard", "/front-desk", "/customers", "/appointments", "/pos", "/invoices", "/walk-in", "/services", "/feedback",
+        };
+
+        public static readonly string[] StylistPaths =
+        {
+            "/dashboard", "/front-desk", "/appointments", "/customers", "/services", "/feedback", "/shifts", "/attendance", "/leaves", "/commissions",
+        };
+
+        public static readonly string[] OutletManagerPaths =
+        {
+            "/dashboard", "/front-desk", "/customers", "/appointments", "/pos", "/invoices", "/walk-in", "/services", "/feedback",
+            "/memberships", "/growth", "/loyalty", "/offers", "/coupons", "/prize-wheel", "/campaigns", "/inventory", "/vendors", "/reports", "/setup",
+        };
+
+        /// <summary>Controllers any signed-in org member may read (shell, outlet list). Writes still need a screen.</summary>
+        private static readonly HashSet<string> ShellReadControllers = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Organization", "Location", "Franchise", "ReferenceValue", "Asset",
+        };
+
+        /// <summary>Read is allowed when the caller can view any of these screens.</summary>
+        private static readonly Dictionary<string, string[]> ReadScreens = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Customer"] = new[] { "/customers", "/pos", "/appointments", "/dashboard", "/growth" },
+            ["Invoice"] = new[] { "/invoices", "/pos", "/reports", "/dashboard" },
+            ["Appointment"] = new[] { "/appointments", "/pos", "/front-desk", "/dashboard" },
+            ["User"] = new[] { "/users" },
+            ["Role"] = new[] { "/roles", "/users" },
+            ["Payroll"] = new[] { "/payroll" },
+            ["Commission"] = new[] { "/commissions", "/reports", "/payroll" },
+            ["Expense"] = new[] { "/expenses" },
+            ["Vendor"] = new[] { "/vendors", "/expenses", "/inventory" },
+            ["Inventory"] = new[] { "/inventory", "/pos" },
+            ["StockMovement"] = new[] { "/inventory", "/pos" },
+            ["Service"] = new[] { "/services", "/pos", "/appointments" },
+            ["ServiceProduct"] = new[] { "/services", "/pos", "/inventory" },
+            ["Staff"] = new[] { "/staff", "/appointments", "/pos", "/shifts", "/attendance", "/leaves", "/payroll", "/commissions" },
+            ["Shift"] = new[] { "/shifts", "/attendance", "/appointments" },
+            ["Attendance"] = new[] { "/attendance" },
+            ["Leave"] = new[] { "/leaves", "/attendance" },
+            ["Feedback"] = new[] { "/feedback", "/dashboard" },
+            ["GoogleReview"] = new[] { "/feedback" },
+            ["Loyalty"] = new[] { "/loyalty", "/settings", "/pos" },
+            ["LoyaltyTransaction"] = new[] { "/loyalty", "/pos", "/customers" },
+            ["Membership"] = new[] { "/memberships", "/pos" },
+            ["MembershipPlan"] = new[] { "/memberships", "/pos" },
+            ["MembershipUsage"] = new[] { "/memberships", "/pos" },
+            ["Coupon"] = new[] { "/coupons", "/pos" },
+            ["Voucher"] = new[] { "/coupons", "/pos" },
+            ["Campaign"] = new[] { "/campaigns" },
+            ["QrOffer"] = new[] { "/offers", "/pos" },
+            ["QrOfferRedemption"] = new[] { "/offers", "/pos" },
+            ["QrCheckin"] = new[] { "/loyalty", "/walk-in", "/dashboard" },
+            ["WheelSegment"] = new[] { "/prize-wheel", "/walk-in" },
+            ["WheelSpin"] = new[] { "/prize-wheel", "/pos", "/walk-in" },
+            ["ScratchPrize"] = new[] { "/prize-wheel", "/walk-in" },
+            ["ScratchPlay"] = new[] { "/prize-wheel", "/pos", "/walk-in" },
+            ["PartnerCoupon"] = new[] { "/loyalty", "/pos" },
+            ["Partnership"] = new[] { "/loyalty" },
+            ["BrandApp"] = new[] { "/brand-apps" },
+            ["Organization"] = new[] { "/settings" },
+            ["Location"] = new[] { "/settings", "/franchises" },
+            ["Franchise"] = new[] { "/franchises" },
+            ["ReferenceValue"] = new[] { "/settings" },
+            ["Asset"] = new[] { "/settings" },
+        };
+
+        private static readonly HashSet<string> ReadActions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Select", "Get", "Entity", "Quote", "Remaining", "CheckAvailability", "ValidateAtPos",
+            "LookupAtPos", "LookupProfileOnly", "LoyaltySummary", "ValidateWalkInCode",
+        };
+
+        private static readonly HashSet<string> ClampControllers = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Customer", "Invoice", "Appointment", "Staff", "Shift", "Attendance", "Leave",
+            "Payroll", "Commission", "Expense", "Feedback", "QrCheckin", "User", "Membership", "MembershipUsage",
+        };
+
+        private static readonly HashSet<string> StylistNarrowControllers = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Customer", "Invoice", "Appointment", "LoyaltyTransaction", "Membership", "MembershipUsage", "Commission", "Shift", "Attendance", "Leave", "Payroll",
+        };
+
+        public static bool IsReadAction(string? action)
+        {
+            if (string.IsNullOrWhiteSpace(action)) return false;
+            if (ReadActions.Contains(action)) return true;
+            return action.StartsWith("Get", StringComparison.OrdinalIgnoreCase)
+                || action.StartsWith("List", StringComparison.OrdinalIgnoreCase)
+                || action.StartsWith("Lookup", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool Allows(AccessProfile profile, string? controller, string? action)
+        {
+            if (profile.SuperAdmin) return true;
+            if (string.IsNullOrWhiteSpace(controller)) return false;
+            var read = IsReadAction(action);
+            if (read && ShellReadControllers.Contains(controller) && IsReadAction(action))
+                return true;
+            if (!ReadScreens.TryGetValue(controller, out var screens))
+                return false;
+            var granted = Split(read ? profile.View : profile.Edit);
+            if (granted == null) return true;
+            return screens.Any(screen => HasPath(granted, screen));
+        }
+
+        public static bool ShouldClampLocation(AccessProfile profile, string? controller)
+        {
+            if (profile.SuperAdmin || profile.AllOutlets) return false;
+            if (profile.LocationId <= 0) return false;
+            return !string.IsNullOrWhiteSpace(controller) && ClampControllers.Contains(controller);
+        }
+
+        public static bool NarrowsToOwnClients(AccessProfile profile, string? controller)
+        {
+            return profile.IsStylist
+                && profile.StaffId > 0
+                && !string.IsNullOrWhiteSpace(controller)
+                && StylistNarrowControllers.Contains(controller);
+        }
+
+        public static (string view, string edit, string roleName, string roleCode) ResolvePermissions(
+            IEnumerable<RoleGrant> roles,
+            string? storedRole)
+        {
+            var active = (roles ?? Array.Empty<RoleGrant>())
+                .Where(r => !string.Equals(r.Status, "Inactive", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var stored = (storedRole ?? "").Trim();
+            if (stored.Length > 0)
+            {
+                var named = active.FirstOrDefault(r => string.Equals(r.Name, stored, StringComparison.OrdinalIgnoreCase));
+                if (named != null)
+                    return (NormalizeGrant(named.View), NormalizeGrant(named.Edit), named.Name, NormalizeCode(named.Code));
+
+                var coded = active
+                    .Where(r => string.Equals(r.Code, stored, StringComparison.OrdinalIgnoreCase))
+                    .GroupBy(r => r.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.First())
+                    .ToList();
+                if (coded.Count == 1)
+                    return (NormalizeGrant(coded[0].View), NormalizeGrant(coded[0].Edit), coded[0].Name, NormalizeCode(coded[0].Code));
+                if (coded.Count > 1)
+                {
+                    var view = Intersect(coded.Select(r => r.View));
+                    var edit = Intersect(coded.Select(r => r.Edit));
+                    return (view, edit, "", NormalizeCode(stored));
+                }
+            }
+
+            var code = NormalizeCode(stored);
+            var (viewFallback, editFallback) = Fallback(code);
+            return (viewFallback, editFallback, "", code);
+        }
+
+        public static string NormalizeCode(string? role)
+        {
+            var raw = (role ?? "").Trim();
+            if (raw.Equals("Owner", StringComparison.OrdinalIgnoreCase) || raw.Equals("ADMIN", StringComparison.OrdinalIgnoreCase))
+                return "ADMIN";
+            if (raw.Equals("Stylist", StringComparison.OrdinalIgnoreCase) || raw.Equals("STYLIST", StringComparison.OrdinalIgnoreCase))
+                return "STYLIST";
+            if (raw.Equals("SUPER_ADMIN", StringComparison.OrdinalIgnoreCase))
+                return "SUPER_ADMIN";
+            if (raw.Equals("Outlet Manager", StringComparison.OrdinalIgnoreCase))
+                return "STAFF";
+            if (raw.Equals("Receptionist", StringComparison.OrdinalIgnoreCase) || raw.Equals("STAFF", StringComparison.OrdinalIgnoreCase))
+                return "STAFF";
+            return raw.ToUpperInvariant().Replace(' ', '_');
+        }
+
+        public static bool StylistCanSeeCustomer(long customerId, string? customerName, ISet<long> customerIds, ISet<string> customerNames)
+        {
+            if (customerId > 0 && customerIds.Contains(customerId)) return true;
+            var name = (customerName ?? "").Trim();
+            return name.Length > 0 && customerNames.Contains(name);
+        }
+
+        public static bool StylistCanSeeStaffRow(long staffId, long myStaffId) => myStaffId > 0 && staffId == myStaffId;
+
+        private static (string view, string edit) Fallback(string code)
+        {
+            if (code == "SUPER_ADMIN" || code == "ADMIN") return ("all", "all");
+            if (code == "STYLIST")
+            {
+                var paths = string.Join(",", StylistPaths);
+                return (paths, "/appointments");
+            }
+            if (code == "STAFF")
+            {
+                var paths = string.Join(",", OutletManagerPaths);
+                return (paths, paths);
+            }
+            return ("", "");
+        }
+
+        private static string NormalizeGrant(string? value)
+        {
+            var s = (value ?? "").Trim();
+            return s.Length == 0 ? "" : s;
+        }
+
+        private static string Intersect(IEnumerable<string> grants)
+        {
+            HashSet<string>? acc = null;
+            var any = false;
+            foreach (var grant in grants)
+            {
+                any = true;
+                var paths = Split(grant);
+                if (paths == null)
+                    continue;
+                if (acc == null)
+                {
+                    acc = paths;
+                    continue;
+                }
+                acc.IntersectWith(paths);
+            }
+            if (!any) return "";
+            if (acc == null) return "all";
+            return string.Join(",", acc.OrderBy(p => p, StringComparer.Ordinal));
+        }
+
+        /// <summary>null means every path. Empty set means no paths.</summary>
+        private static HashSet<string>? Split(string? value)
+        {
+            var s = (value ?? "").Trim();
+            if (s.Equals("all", StringComparison.OrdinalIgnoreCase)) return null;
+            if (s.Length == 0) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            return new HashSet<string>(
+                s.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static bool IsAll(string? value) =>
+            string.Equals((value ?? "").Trim(), "all", StringComparison.OrdinalIgnoreCase);
+
+        private static bool HasPath(HashSet<string>? granted, string screen)
+        {
+            if (granted == null) return true;
+            foreach (var allowed in granted)
+            {
+                if (screen.Equals(allowed, StringComparison.OrdinalIgnoreCase)) return true;
+                if (screen.StartsWith(allowed + "/", StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+    }
+}

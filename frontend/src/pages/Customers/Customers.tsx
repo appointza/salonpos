@@ -441,9 +441,16 @@ function CustomersListPage() {
     }
     if (isNew && payload.phone.trim() && isValidPhone(editing.phone)) {
       const digits = phoneDigits(payload.phone);
-      const existing = customers.find((c) => Number(c.orgId) === oid && phoneDigits(c.phone) === digits && digits.length >= 10);
+      const existing = customers.find(
+        (c) =>
+          Number(c.id) !== Number(editing.id) &&
+          Number(c.orgId) === oid &&
+          Number(c.locationId) === Number(payload.locationId) &&
+          phoneDigits(c.phone) === digits &&
+          digits.length >= 10,
+      );
       if (existing) {
-        nextFormError = "This phone already has a customer. Bill the service on that profile.";
+        nextFormError = "This phone already has a customer at this outlet.";
       }
     }
     if (nextFormError || Object.keys(nextFieldErrors).length) {
@@ -494,7 +501,7 @@ function CustomersListPage() {
         <div>
           <h1 className="font-display text-2xl tracking-tight sm:text-3xl">Customers</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            One phone number is one customer. A return visit records the service on that profile — it does not create another customer.
+            A phone number is unique per outlet. The same mobile can have a separate profile at another outlet.
             Loyalty, wallet and visits stay on the same profile. Buy stock on{" "}
             <Link to="/expenses" className="text-primary hover:underline">
               Expenses

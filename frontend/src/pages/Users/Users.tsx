@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { CrudPage, type ModuleDef } from "@/components/CrudPage";
 import { UsersRolesSubnav } from "@/components/UsersRolesSubnav";
 import { roleByStoredValue, roleLabel } from "@/pages/Roles/default-roles";
@@ -29,12 +30,19 @@ const usersModule: ModuleDef = {
 };
 
 export function Page() {
-  const { rows: roles } = useCollection("roles");
-  const { rows: outlets } = useCollection("franchises");
-  const roleOptions = roles.map((r) => ({
-    value: String(r["code"]),
-    label: `${String(r["name"])} · ${String(r["code"])}`,
-  }));
+  const { rows: roles } = useCollection("roles", { refetchOnMount: true });
+  const { rows: outlets } = useCollection("franchises", { refetchOnMount: true });
+  const roleOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: { value: string; label: string }[] = [];
+    for (const role of roles) {
+      const name = String(role["name"] ?? "").trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      options.push({ value: name, label: `${name} · ${String(role["code"] ?? "")}` });
+    }
+    return options;
+  }, [roles]);
   const outletOptions = outlets.map((o) => ({
     value: String(o["name"]),
     label: String(o["name"]),
@@ -78,7 +86,7 @@ export function Page() {
             phone: String(row["phone"] ?? "").replace(/\s+/g, ""),
             email: cleanEmail(String(row["email"] ?? "")),
             password: cleanPassword(String(row["password"] ?? "")),
-            role: role ? String(role["code"]) : String(row["role"] ?? ""),
+            role: role ? String(role["name"] ?? row["role"] ?? "") : String(row["role"] ?? ""),
             permissions: role ? permissionSummary(role) : String(row["permissions"] ?? ""),
           };
         }}

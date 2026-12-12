@@ -8,6 +8,7 @@ import { cn } from "@/utils/utils";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { usePermissions } from "@/pages/Roles/permissions";
+import { firstAllowedPath } from "@/pages/Roles/permission-model";
 import { useTenant } from "@/tenant";
 import { salonLogoUrl } from "@/brand";
 import { adminBreadcrumbLabel } from "@/pages/Dashboard/breadcrumb";
@@ -21,17 +22,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { user, signOut } = useAuth();
   const { org, scopeLabel, loading: tenantLoading } = useTenant();
-  const { allowedNav } = usePermissions();
+  const { allowedNav, canViewHere } = usePermissions();
   const navigate = useNavigate();
   const t = useT();
   const { reloadCollections } = useData();
   const orgReady = Number(org.orgId) > 0;
 
   useEffect(() => {
-    if (tenantLoading || !orgReady) return;
+    if (tenantLoading || !orgReady || !canViewHere) return;
     const keys = collectionKeysForPath(pathname);
     if (keys.length > 0) void reloadCollections(keys);
-  }, [pathname, reloadCollections, tenantLoading, orgReady]);
+  }, [pathname, reloadCollections, tenantLoading, orgReady, canViewHere]);
 
   const allowed = user?.role === "SUPER_ADMIN" ? "all" : allowedNav;
   const breadcrumb = adminBreadcrumbLabel(pathname);
@@ -130,7 +131,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className={cn(pathname === "/settings" ? "px-0 py-0" : "mx-auto max-w-7xl px-3 py-4 sm:px-6 sm:py-8")}>
-          {children}
+          {canViewHere ? (
+            children
+          ) : (
+            <div className="rounded-xl border border-border bg-card p-8 text-sm">
+              <p className="font-medium">You do not have access to this screen.</p>
+              <Button asChild className="mt-4" variant="outline">
+                <a href={firstAllowedPath(allowedNav)}>{t("Go to your home screen")}</a>
+              </Button>
+            </div>
+          )}
         </main>
       </div>
     </div>

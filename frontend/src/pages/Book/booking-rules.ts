@@ -4,6 +4,7 @@ import { defaultHours, defaultSlots, DEFAULT_DAYS, type DayHours, type SlotConfi
 import type { Db, Row } from "@/store";
 import { useData } from "@/store";
 import { useTenant } from "@/tenant";
+import { salonToday } from "@/pages/Book/salon-time";
 
 export type BookingRules = SlotConfig & { hours: DayHours[] };
 
@@ -64,18 +65,19 @@ export function normalizeBookingRules(next: BookingRules): BookingRules {
   };
 }
 
+/** Salon calendar date (IST). Browser-local midnight would shift "today" for guests outside India. */
 export function localToday(from = new Date()) {
-  const y = from.getFullYear();
-  const m = String(from.getMonth() + 1).padStart(2, "0");
-  const d = String(from.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return salonToday(from);
 }
 
 export function addLocalDays(isoDate: string, days: number) {
   const [y, m, d] = String(isoDate).slice(0, 10).split("-").map(Number);
-  const dt = new Date(y || 1970, (m || 1) - 1, d || 1);
-  dt.setDate(dt.getDate() + days);
-  return localToday(dt);
+  const dt = new Date(Date.UTC(y || 1970, (m || 1) - 1, d || 1));
+  dt.setUTCDate(dt.getUTCDate() + days);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
 }
 
 /** 0 = any future day. 5 = today through today+5. */

@@ -74,6 +74,7 @@ namespace Krios
             builder.Services.AddControllers(options =>
             {
                 options.Filters.Add<TenantActionFilter>();
+                options.Filters.Add<AccessAuthorizationFilter>();
             }).AddJsonOptions(jsonOptions =>
             {
                 jsonOptions.JsonSerializerOptions.PropertyNamingPolicy = null;

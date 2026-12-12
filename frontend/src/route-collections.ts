@@ -16,7 +16,7 @@ export function collectionKeysForPath(pathname: string): string[] {
     return ["qrOffers", "qrOfferRedemptions"];
   }
   if (base === "/memberships") {
-    return ["membershipPlans", "memberships", "membershipUsage"];
+    return ["membershipPlans", "memberships", "membershipUsage", "customers", "services"];
   }
   if (base === "/invoices" || base.startsWith("/invoices/")) {
     return ["invoices", "customers"];
@@ -25,10 +25,10 @@ export function collectionKeysForPath(pathname: string): string[] {
     return ["franchises"];
   }
   if (base === "/dashboard") {
-    return ["appointments", "customers", "invoices"];
+    return ["appointments", "customers", "invoices", "qrCheckins", "feedback", "inventory", "stockMovements"];
   }
   if (base === "/reports") {
-    return ["invoices", "feedback"];
+    return ["invoices", "feedback", "commissions", "staff"];
   }
   if (base === "/prize-wheel") {
     return ["wheelSegments", "scratchPrizes", "loyalty"];
@@ -50,7 +50,46 @@ export function collectionKeysForPath(pathname: string): string[] {
     return ["loyalty", "assets"];
   }
   if (base.startsWith("/customers/")) {
-    return ["wheelSpins", "scratchPlays", "qrOfferRedemptions", "partnerCoupons"];
+    return [
+      "customers",
+      "invoices",
+      "loyaltyTransactions",
+      "appointments",
+      "qrCheckins",
+      "stockMovements",
+      "memberships",
+      "membershipPlans",
+      "membershipUsage",
+      "feedback",
+      "wheelSpins",
+      "scratchPlays",
+      "qrOfferRedemptions",
+      "partnerCoupons",
+    ];
+  }
+  if (base === "/appointments") {
+    return ["appointments", "customers", "staff", "services", "shifts"];
+  }
+  if (base === "/inventory") {
+    return ["inventory", "stockMovements", "vendors", "serviceProducts"];
+  }
+  if (base === "/commissions") {
+    return ["commissions", "staff"];
+  }
+  if (base === "/loyalty/ledger") {
+    return ["loyaltyTransactions", "customers"];
+  }
+  if (base === "/attendance") {
+    return ["attendance", "shifts", "leaves", "staff"];
+  }
+  if (base === "/shifts") {
+    return ["shifts", "staff"];
+  }
+  if (base === "/roles") {
+    return ["roles"];
+  }
+  if (base === "/users") {
+    return ["users", "roles", "franchises"];
   }
   return [];
 }

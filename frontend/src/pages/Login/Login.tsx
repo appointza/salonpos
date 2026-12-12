@@ -164,7 +164,8 @@ export function LoginPage() {
   }
 
   function finishOrgSession(res: UserLoginRes) {
-    const apiRole = (res.role?.toUpperCase().replace(/\s+/g, "_") || "ADMIN") as Role;
+    const code = (res.role || "STAFF").toUpperCase().replace(/\s+/g, "_");
+    const apiRole = (code === "SUPER_ADMIN" || code === "ADMIN" || code === "STAFF" || code === "STYLIST" ? code : "STAFF") as Role;
     signIn(res.email, apiRole, {
       id: res.userId,
       name: res.name,
@@ -172,6 +173,9 @@ export function LoginPage() {
       orgId: Number(res.orgId || res.organizationId) || 0,
       locationId: res.locationId,
       language: res.language,
+      roleName: res.roleName,
+      viewPaths: res.viewPaths,
+      editPaths: res.editPaths,
     });
     toast.success(`Signed in as ${res.name}`, { description: res.organizationName });
     navigate({ to: apiRole === "SUPER_ADMIN" ? "/platform" : "/dashboard" });

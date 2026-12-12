@@ -43,7 +43,7 @@ export function resolveWorkspaceRole(roles: Row[], users: Row[], user: SessionUs
 }
 
 export function fallbackNav(role: Role): string[] | "all" {
-  return ROLE_NAV[role];
+  return ROLE_NAV[role] ?? [];
 }
 
 export function usePermissions() {
@@ -55,8 +55,20 @@ export function usePermissions() {
     [db, user],
   );
 
-  const view = roleRow ? splitPaths(roleRow["view"]) : user ? fallbackNav(user.role) : "all";
-  const edit = roleRow ? splitPaths(roleRow["edit"]) : user?.role === "STYLIST" ? ["/appointments"] : view;
+  const view = user?.viewPaths
+    ? splitPaths(user.viewPaths)
+    : roleRow
+      ? splitPaths(roleRow["view"])
+      : user
+        ? fallbackNav(user.role)
+        : "all";
+  const edit = user?.editPaths
+    ? splitPaths(user.editPaths)
+    : roleRow
+      ? splitPaths(roleRow["edit"])
+      : user?.role === "STYLIST"
+        ? ["/appointments"]
+        : view;
 
   return {
     roleRow,

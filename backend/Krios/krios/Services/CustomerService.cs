@@ -163,7 +163,7 @@ namespace Krios.Services.Krios
                 FROM customers
                 WHERE ""orgId"" = @orgId
                   AND RIGHT(regexp_replace(COALESCE(phone, ''), '\D', '', 'g'), 10) = @phone
-                  AND (@locationId = 0 OR ""locationId"" = @locationId)
+                  AND ""locationId"" = @locationId
                 ORDER BY id ASC
                 LIMIT 1;
             ";

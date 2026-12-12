@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DashHeader, DashStat } from "@/components/dashboards/shared";
 import { listLowStockAlerts } from "@/pages/Pos/business/inventory-service";
+import { salonToday } from "@/pages/Book/salon-time";
 import { paidInvoices, periodRange, summarizeSales, type ReportPeriod } from "@/pages/Reports/sales-analytics";
 import { useData } from "@/store";
 import { generateSlots } from "@/auth";
@@ -48,8 +49,16 @@ const CHECKLIST = [
 export function AdminDashboard() {
   const [period, setPeriod] = useState<ReportPeriod>("month");
   const { db, reset, reloadCollections } = useData();
+  const [statsReady, setStatsReady] = useState(false);
   useEffect(() => {
-    void reloadCollections(["invoices"]);
+    let cancelled = false;
+    setStatsReady(false);
+    void reloadCollections(["invoices", "qrCheckins", "feedback", "appointments", "customers"]).finally(() => {
+      if (!cancelled) setStatsReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [reloadCollections]);
   const { org, user, toggleChecklist } = useAuth();
   const { org: tenant, location, locationId, scopeLabel } = useTenant();
@@ -99,7 +108,7 @@ export function AdminDashboard() {
   const checkinLoc = location?.locationId ?? tenant.locations[0]?.locationId ?? "loc-bandra";
   const checkinUrl = `${origin || "https://kriosapp.com"}/${tenant.slug}${location ? `?loc=${checkinLoc}` : ""}`;
   const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=10&data=${encodeUrl(checkinUrl)}`;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = salonToday();
   const todayCheckins = (db["qrCheckins"] ?? []).filter((c) => String(c["visitAt"] ?? "").startsWith(today)).length;
   const approvedVisits = (db["qrCheckins"] ?? []).filter((c) => String(c["status"]) === "Approved");
   const returning = approvedVisits.filter((c) => {
@@ -210,7 +219,7 @@ export function AdminDashboard() {
       </div>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <DashStat icon={IndianRupee} label="Collected revenue" value={`₹${revenue.toLocaleString("en-IN")}`} hint={`${range.label} · ${sales.invoices} invoices`} />
+        <DashStat icon={IndianRupee} label="Collected revenue" value={statsReady ? `₹${revenue.toLocaleString("en-IN")}` : "…"} hint={statsReady ? `${range.label} · ${sales.invoices} invoices` : "Loading invoices"} />
         <DashStat icon={CalendarDays} label="Open bookings" value={String(upcoming.length)} hint="Pending + confirmed" />
         <DashStat icon={Users} label="Customers" value={String((db["customers"] ?? []).length)} hint="Across outlets in view" />
         <DashStat icon={Star} label="Avg. rating" value={String(avgRating)} hint={`${ratings.length} feedback entries`} />

@@ -282,6 +282,12 @@ export function GrowthClaimPage() {
         <p className="text-sm text-muted-foreground">This screen is for salons on the Growth package.</p>
       ) : (
         <section className="rounded-xl border border-border bg-card p-5 shadow-sm">
+          <Label htmlFor="growth-phone" className="mb-1.5">
+            Customer mobile
+          </Label>
+          <p className="mb-3 text-sm text-muted-foreground">
+            Enter the guest&apos;s mobile to see points and offers you can claim at the desk.
+          </p>
           <Input
             id="growth-phone"
             inputMode="numeric"

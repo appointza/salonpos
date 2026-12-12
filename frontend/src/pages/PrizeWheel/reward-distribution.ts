@@ -145,14 +145,7 @@ export function applyTierGames(config: RewardDistributionConfig): RewardDistribu
 }
 
 export function gamesForCustomer(config: RewardDistributionConfig, tier: string): { scratch: boolean; wheel: boolean } {
-  const known = CUSTOMER_TIERS.includes(tier as CustomerTier) ? (tier as CustomerTier) : null;
-  if (!known) {
-    const games = CUSTOMER_TIERS.map((t) => config.tierGames[t]);
-    return {
-      scratch: games.some((g) => g.channel === "scratch" || g.channel === "both"),
-      wheel: games.some((g) => g.channel === "wheel" || g.channel === "both"),
-    };
-  }
+  const known = CUSTOMER_TIERS.includes(tier as CustomerTier) ? (tier as CustomerTier) : "Bronze";
   const game = config.tierGames[known];
   return {
     scratch: game.channel === "scratch" || game.channel === "both",

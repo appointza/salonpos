@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { CrudPage, type ModuleDef } from "@/components/CrudPage";
 import { UsersRolesSubnav } from "@/components/UsersRolesSubnav";
@@ -6,7 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { defaultRoleRows } from "@/pages/Roles/default-roles";
 import { joinPaths, PERMISSION_SCREENS, permissionSummary, splitPaths } from "@/pages/Roles/permissions";
-import { useCollection, type Row } from "@/store";
+import { useCollection, useData, type Row } from "@/store";
+import { usePermissions } from "@/pages/Roles/permissions";
 import { useTenant } from "@/tenant";
 
 const title = "Roles & permissions";
@@ -147,15 +148,30 @@ function PermissionMatrix({
 
 export function Page() {
   const { orgId } = useTenant();
-  const { rows, create, loading } = useCollection("roles");
+  const { canEdit } = usePermissions();
+  const maySeed = canEdit("/roles");
+  const { rows, create } = useCollection("roles", { refetchOnMount: true });
+  const { reloadCollections } = useData();
   const seeding = useRef(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (loading || rows.length > 0 || seeding.current || !orgId) return;
+    let cancelled = false;
+    setReady(false);
+    void reloadCollections(["roles"]).then((ok) => {
+      if (!cancelled && ok) setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgId, reloadCollections]);
+
+  useEffect(() => {
+    if (!ready || !maySeed || rows.length > 0 || seeding.current || !orgId) return;
     seeding.current = true;
     void (async () => {
       try {
-        for (const row of defaultRoleRows(orgId)) {
+        for (const row of defaultRoleRows(Number(orgId))) {
           await create(row);
         }
         toast.success("Default roles loaded", {
@@ -165,7 +181,7 @@ export function Page() {
         seeding.current = false;
       }
     })();
-  }, [loading, rows.length, orgId, create]);
+  }, [ready, maySeed, rows.length, orgId, create]);
 
   return (
     <div className="space-y-6">

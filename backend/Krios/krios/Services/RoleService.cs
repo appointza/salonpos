@@ -64,6 +64,13 @@ namespace Krios.Services.Krios
         {
             using IDb db = await dbprovider.GetDb();
             await db.Connect();
+            if (string.Equals(entity.builtIn, "Yes", StringComparison.OrdinalIgnoreCase) && entity.orgId > 0)
+            {
+                var existing = await SelectTransaction(db, new RoleSelectReq { orgId = entity.orgId });
+                var same = existing.FirstOrDefault(r =>
+                    string.Equals(r.name, entity.name, StringComparison.OrdinalIgnoreCase));
+                if (same != null) return same;
+            }
             await InsertTransaction(db, entity);
             return entity;
         }

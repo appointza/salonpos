@@ -11,19 +11,22 @@ namespace Krios.Services.Krios
         private readonly JwtTokenService jwtTokenService;
         private readonly LoginRateLimiter loginRateLimiter;
         private readonly IHttpContextAccessor httpContextAccessor;
+        private readonly RoleService roleService;
 
         public UserLoginService(
             IDbProvider dbprovider,
             CustomCryptography cryptography,
             JwtTokenService jwtTokenService,
             LoginRateLimiter loginRateLimiter,
-            IHttpContextAccessor httpContextAccessor)
+            IHttpContextAccessor httpContextAccessor,
+            RoleService roleService)
         {
             this.dbprovider = dbprovider;
             this.cryptography = cryptography;
             this.jwtTokenService = jwtTokenService;
             this.loginRateLimiter = loginRateLimiter;
             this.httpContextAccessor = httpContextAccessor;
+            this.roleService = roleService;
         }
 
         public async Task<UserLoginRes> Login(UserLoginReq req)
@@ -77,7 +80,7 @@ namespace Krios.Services.Krios
                 await TouchLastLogin(db, user.id);
 
             var resolvedOrgId = ResolveOrgId(user.orgId, org);
-            return ToLoginRes(user, org, resolvedOrgId, firstLogin);
+            return await ToLoginRes(user, org, resolvedOrgId, firstLogin);
         }
 
         public async Task<UserLoginRes> ChangePassword(UserChangePasswordReq req)
@@ -107,17 +110,37 @@ namespace Krios.Services.Krios
             user.name = cleanName;
             var org = await GetOrganization(db, user.orgId);
             var resolvedOrgId = ResolveOrgId(user.orgId, org);
-            return ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
+            return await ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
         }
 
-        private UserLoginRes ToLoginRes(User user, Organization? org, long resolvedOrgId, bool mustChangePassword)
+        private async Task<UserLoginRes> ToLoginRes(User user, Organization? org, long resolvedOrgId, bool mustChangePassword)
         {
+            var grants = new List<RoleGrant>();
+            if (user.orgId > 0)
+            {
+                var roles = await roleService.Select(new RoleSelectReq { orgId = user.orgId });
+                grants.AddRange(roles.Select(r => new RoleGrant
+                {
+                    Name = r.name ?? "",
+                    Code = r.code ?? "",
+                    View = r.view ?? "",
+                    Edit = r.edit ?? "",
+                    Status = r.status ?? "",
+                }));
+            }
+            var resolved = ScreenAccess.ResolvePermissions(grants, user.role);
+            var code = string.IsNullOrWhiteSpace(resolved.roleCode)
+                ? ScreenAccess.NormalizeCode(user.role)
+                : resolved.roleCode;
             var res = new UserLoginRes
             {
                 userId = user.id,
                 email = CredentialUtil.NormalizeEmail(user.email),
                 name = user.name.Trim(),
-                role = user.role,
+                role = code,
+                roleName = resolved.roleName,
+                viewPaths = resolved.view,
+                editPaths = resolved.edit,
                 organizationId = resolvedOrgId,
                 orgId = resolvedOrgId,
                 locationId = user.locationId,
@@ -176,7 +199,7 @@ namespace Krios.Services.Krios
             var resolvedOrgId = ResolveOrgId(user.orgId, org);
             user.email = targetEmail;
             user.name = targetName;
-            return ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
+            return await ToLoginRes(user, org, resolvedOrgId, mustChangePassword: false);
         }
 
         private static async Task<User?> FindOrganizationUserByPhone(IDb db, string phone)
