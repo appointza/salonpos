@@ -647,7 +647,7 @@ export function WalkInTerminal({
               }
             }}
           >
-            <SelectTrigger>
+            <SelectTrigger aria-label="Walk-in outlet" data-testid="walk-in-outlet">
               <SelectValue placeholder="Select outlet" />
             </SelectTrigger>
             <SelectContent>
@@ -668,8 +668,10 @@ export function WalkInTerminal({
             Your details
           </div>
           <div>
-            <Label className="mb-1.5">Mobile number</Label>
+            <Label className="mb-1.5" htmlFor="walk-in-phone">Mobile number</Label>
             <Input
+              id="walk-in-phone"
+              data-testid="walk-in-phone"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="98765 43210"
@@ -681,8 +683,10 @@ export function WalkInTerminal({
             ) : null}
           </div>
           <div>
-            <Label className="mb-1.5">Full name</Label>
+            <Label className="mb-1.5" htmlFor="walk-in-name">Full name</Label>
             <Input
+              id="walk-in-name"
+              data-testid="walk-in-name"
               value={name}
               onChange={(e) => {
                 nameTouchedRef.current = true;
@@ -731,7 +735,7 @@ export function WalkInTerminal({
             />
           ) : null}
           {rewardMode ? (
-            <p className="text-xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground" data-testid="walk-in-game-status">
               After check-in you can{" "}
               {showWheelGame && showScratchGame
                 ? "spin the prize wheel and scratch a card"
@@ -741,9 +745,9 @@ export function WalkInTerminal({
               once today. Your tier is {guestTier || "assigned at check-in"}.
             </p>
           ) : publicMode ? (
-            <p className="text-xs text-muted-foreground">Check-in only — no reward game is enabled for this salon.</p>
+            <p className="text-xs text-muted-foreground" data-testid="walk-in-game-status">Check-in only — no reward game is enabled for this salon.</p>
           ) : (
-            <p className="text-xs text-amber-700">
+            <p className="text-xs text-amber-700" data-testid="walk-in-game-status">
               No walk-in reward game is enabled. Turn on prize wheel or scratch card in Settings.
             </p>
           )}
@@ -797,7 +801,7 @@ export function WalkInTerminal({
 
       {(step === "reward" || step === "feedback" || step === "done") && showWheelGame ? (
         wheelSegments.length > 0 ? (
-        <div className="rounded-xl border border-violet-500/20 bg-gradient-to-b from-card to-violet-500/5 p-5 shadow-sm">
+        <div data-testid="walk-in-prize-wheel" className="rounded-xl border border-violet-500/20 bg-gradient-to-b from-card to-violet-500/5 p-5 shadow-sm">
           <h2 className="font-display text-lg flex items-center gap-2">
             <Sparkles className="size-5 text-violet-500" />
             Prize wheel
@@ -893,7 +897,7 @@ export function WalkInTerminal({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-violet-500/30 bg-card p-5 text-sm text-muted-foreground">
+        <div data-testid="walk-in-prize-wheel" className="rounded-xl border border-dashed border-violet-500/30 bg-card p-5 text-sm text-muted-foreground">
           Prize wheel is on for this salon, but no prizes are set up yet. Add them under Guest prizes.
         </div>
       )

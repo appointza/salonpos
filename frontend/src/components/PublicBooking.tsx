@@ -934,6 +934,8 @@ export function PublicBooking({
               <button
                 key={locKey}
                 type="button"
+                data-testid="public-outlet"
+                data-outlet-name={String(l["name"] ?? "")}
                 onClick={() => {
                   setLocationId(locKey);
                   setServiceIds([]);
@@ -1432,6 +1434,8 @@ export function PublicBooking({
                   <button
                     key={String(s.id)}
                     type="button"
+                    data-testid="public-service"
+                    data-item-name={String(s["name"] ?? "")}
                     aria-pressed={selected}
                     onClick={() => {
                       const id = String(s.id);
@@ -1533,6 +1537,8 @@ export function PublicBooking({
                     <button
                       key={s.time}
                       type="button"
+                      data-testid={`booking-slot-${s.time}`}
+                      data-slot-state={s.taken ? "taken" : s.tooSoon ? "past" : "free"}
                       disabled={!s.free}
                       onClick={() => setTime(s.time)}
                       title={s.taken ? "Already booked" : s.tooSoon ? "That time has passed or is inside the minimum notice" : undefined}

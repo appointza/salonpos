@@ -14,6 +14,10 @@ npm run dev
 
 App runs at http://localhost:8080
 
+## End-to-end tests
+
+Playwright lives in the top-level `e2e/` folder (its own `package.json`). From this directory, `npm run test:e2e`, `npm run test:e2e:ui` and `npm run test:e2e:report` forward to that suite. See `e2e/README.md` for local and remote `BASE_URL` setup. The dev server port is **8080**, not Vite's usual 5173.
+
 ## Production build
 
 ```sh

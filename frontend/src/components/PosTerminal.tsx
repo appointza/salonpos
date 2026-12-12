@@ -701,7 +701,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
                       <span>Balance after bill</span>
                       <span className="tabular-nums">{projectedPts.toLocaleString("en-IN")} pts</span>
                     </div>
-                    <p className="pt-1 text-[11px] text-muted-foreground">
+                    <p className="pt-1 text-[11px] text-muted-foreground" data-testid="pos-points-rule">
                       Settings: {loyalty.pointsPerUnit} pt per ₹{loyalty.earnUnitRupees}
                       {loyalty.minSpend ? ` after ₹${loyalty.minSpend}` : ""}.
                       {cart.length === 0
@@ -748,11 +748,13 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
               <div className="relative">
                 <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
+                  data-testid="pos-phone"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="10-digit mobile number"
                   className="pl-9"
                   inputMode="tel"
+                  aria-label="Find customer by phone"
                 />
               </div>
               {phone && (
@@ -815,7 +817,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
         <section className="rounded-xl border border-border bg-card p-4 shadow-sm">
           <Label className="mb-2 block text-xs tracking-wide uppercase">{t("2 · Stylist")}</Label>
           <Select value={stylist} onValueChange={setStylist}>
-            <SelectTrigger className="w-full sm:max-w-xs">
+            <SelectTrigger id="pos-stylist" data-testid="pos-stylist" className="w-full sm:max-w-xs" aria-label="Stylist">
               <SelectValue placeholder="Select stylist for commission" />
             </SelectTrigger>
             <SelectContent>
@@ -835,6 +837,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
                 <button
                   key={k}
                   type="button"
+                  data-testid={`pos-tab-${k}`}
                   onClick={() => setTab(k)}
                   className={`rounded-md px-3 py-1.5 text-sm capitalize ${tab === k ? "bg-card shadow-sm" : "text-muted-foreground"}`}
                 >
@@ -876,6 +879,8 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
                 <button
                   key={String(s.id)}
                   type="button"
+                  data-testid="pos-catalogue-item"
+                  data-item-name={String(s["name"] ?? "")}
                   onClick={() => addLine(s, tab === "services" ? "service" : "product")}
                   className="rounded-lg border border-border p-3 text-left transition-colors hover:border-primary hover:bg-accent"
                 >
@@ -936,7 +941,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
         ) : (
           <ul className="space-y-2">
             {cart.map((l) => (
-              <li key={l.id} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
+              <li key={l.id} data-testid="pos-line" data-line-name={l.name} data-gst-rate={String(l.gstRate)} className="flex items-center justify-between gap-2 rounded-lg border border-border p-2">
                 {l.kind === "service" ? (
                   <ServiceThumb
                     imageId={services.find((s) => String(s.id) === l.id)?.["imageId"]}
@@ -1205,9 +1210,9 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
             />
           </div>
           <div className="sm:col-span-2">
-            <Label className="mb-1.5">{t("Payment")}</Label>
+            <Label className="mb-1.5" htmlFor="pos-payment">{t("Payment")}</Label>
             <Select value={payment} onValueChange={setPayment}>
-              <SelectTrigger className="w-full">
+              <SelectTrigger id="pos-payment" data-testid="pos-payment" className="w-full" aria-label="Payment">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -1294,13 +1299,13 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
           </div>
           <div className="flex justify-between">
             <dt className="text-muted-foreground">GST</dt>
-            <dd>{money(totals.tax)}</dd>
+            <dd data-testid="pos-gst">{money(totals.tax)}</dd>
           </div>
           <div className="flex justify-between pt-1 text-base font-semibold">
             <dt>Total</dt>
-            <dd>{money(totals.total)}</dd>
+            <dd data-testid="pos-total">{money(totals.total)}</dd>
           </div>
-          <p className="pt-1 text-[11px] text-muted-foreground">
+          <p className="pt-1 text-[11px] text-muted-foreground" data-testid="pos-earn-note">
             {loyalty.name}: 1 pt / ₹{loyalty.earnUnitRupees}
             {loyalty.minSpend ? ` after ₹${loyalty.minSpend}` : ""} · this bill earns {quote.pointsToEarn} pts
           </p>
@@ -1359,6 +1364,7 @@ export function PosTerminal({ prefill, onBilled }: { prefill?: Row | null; onBil
           <Button
             className="w-full"
             type="button"
+            data-testid="pos-generate-bill"
             disabled={posting || quoteLoading}
             onClick={() => void generateBill()}
           >

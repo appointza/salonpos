@@ -621,8 +621,10 @@ function CustomersListPage() {
                 <Input value={org.name} readOnly className="bg-muted" />
               </div>
               <div>
-                <Label className="mb-1.5">Full name</Label>
+                <Label className="mb-1.5" htmlFor="customer-name">Full name</Label>
                 <Input
+                  id="customer-name"
+                  data-testid="customer-name"
                   aria-invalid={Boolean(fieldErrors.name)}
                   className={fieldErrors.name ? "border-destructive" : undefined}
                   value={editing.name}
@@ -732,7 +734,7 @@ function CustomersListPage() {
                 />
               </div>
               <div>
-                <Label className="mb-1.5">Outlet</Label>
+                <Label className="mb-1.5" htmlFor="customer-outlet">Outlet</Label>
                 {lockOutlet ? (
                   <Input
                     readOnly
@@ -753,6 +755,8 @@ function CustomersListPage() {
                     }}
                   >
                     <SelectTrigger
+                      id="customer-outlet"
+                      data-testid="customer-outlet"
                       aria-invalid={Boolean(fieldErrors.outlet)}
                       className={`w-full${fieldErrors.outlet ? " border-destructive" : ""}`}
                     >

@@ -9,11 +9,13 @@ export function DashStat({
   label,
   value,
   hint,
+  testId,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   value: string;
   hint: string;
+  testId?: string;
 }) {
   const t = useT();
   return (
@@ -22,7 +24,7 @@ export function DashStat({
         <p className="text-[11px] tracking-[0.16em] text-muted-foreground uppercase">{t(label)}</p>
         <Icon className="size-4 text-primary" />
       </div>
-      <p className="font-display mt-3 text-3xl tracking-tight">{value}</p>
+      <p className="font-display mt-3 text-3xl tracking-tight" data-testid={testId}>{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{t(hint)}</p>
     </div>
   );
